@@ -1,6 +1,7 @@
 import { onAuthStateChanged } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import * as Network from 'expo-network';
 import { auth } from '../firebaseConfig';
 import { getAccount, initializeLocal, subscribeLocal } from '../services/localStore';
 import { syncAccount } from '../services/sync';
@@ -22,6 +23,11 @@ import { syncAccount } from '../services/sync';
 const Context = createContext(null);
 const FIRST_CHECK_MS = 15000;
 const MAX_DELAY_MS = 300000;
+// Wait a moment after the connection returns: DNS and captive portals often need it.
+const RECONNECT_DELAY_MS = 1500;
+
+/** @param {{ isConnected?: boolean, isInternetReachable?: boolean } | null | undefined} state */
+const isOnline = state => state?.isConnected !== false && state?.isInternetReachable !== false;
 
 /** @param {{ children: import('react').ReactNode }} props */
 export function AccountProvider({ children }) {
@@ -69,24 +75,43 @@ export function AccountProvider({ children }) {
   }, [uid, user?.email, retrySync]);
   useEffect(() => {
     if (!uid) return;
-    // Retry only while something is waiting for the cloud. Back off after failures
-    // (15 s → 5 min) and return to the base interval after a success.
+    // Sync triggers: the connection coming back (immediately), the app returning to the
+    // foreground, and a fallback loop while something is waiting. The loop backs off after
+    // failures (15 s → 5 min) and sleeps while the phone is known to be offline.
     let failures = 0;
+    let online = true;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timeout;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let reconnectTimer;
     let alive = true;
+    const pendingWork = async () => {
+      const state = await getAccount(uid).catch(() => null);
+      return !!state && (state.pending.length > 0 || !state.cloudReady);
+    };
+    const attempt = async () => {
+      if (!online || AppState.currentState !== 'active') return;
+      if (await pendingWork()) failures = (await retrySync()) ? 0 : Math.min(failures + 1, 4);
+      else failures = 0;
+    };
     const loop = async () => {
-      if (AppState.currentState === 'active') {
-        const state = await getAccount(uid).catch(() => null);
-        if (state && (state.pending.length || !state.cloudReady)) {
-          failures = (await retrySync()) ? 0 : Math.min(failures + 1, 4);
-        } else failures = 0;
-      }
+      await attempt();
       if (alive) timeout = setTimeout(loop, Math.min(MAX_DELAY_MS, FIRST_CHECK_MS * 2 ** failures));
     };
     timeout = setTimeout(loop, FIRST_CHECK_MS);
-    const sub = AppState.addEventListener('change', value => { if (value === 'active') void retrySync(); });
-    return () => { alive = false; clearTimeout(timeout); sub.remove(); };
+    const appState = AppState.addEventListener('change', value => { if (value === 'active' && online) void retrySync(); });
+    void Network.getNetworkStateAsync().then(state => { online = isOnline(state); }).catch(() => {});
+    const network = Network.addNetworkStateListener(state => {
+      const wasOnline = online;
+      online = isOnline(state);
+      if (!wasOnline && online) {
+        // Back online: forget the backoff and upload right away.
+        failures = 0;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => { if (alive) void attempt(); }, RECONNECT_DELAY_MS);
+      }
+    });
+    return () => { alive = false; clearTimeout(timeout); clearTimeout(reconnectTimer); appState.remove(); network.remove(); };
   }, [uid, retrySync]);
   return <Context.Provider value={{ user, account, ready, syncing, syncError, retrySync, localError }}>{children}</Context.Provider>;
 }

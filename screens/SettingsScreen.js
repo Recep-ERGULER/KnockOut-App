@@ -2,6 +2,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
+import { useNetworkState } from 'expo-network';
 import { useAccount } from '../components/AccountProvider';
 import { useDialog } from '../components/DialogProvider';
 import ThemeToggle from '../components/ThemeToggle';
@@ -22,8 +23,13 @@ export default function SettingsScreen({ navigation }) {
   const alert = useDialog();
   const pendingCount = account?.pending.length || 0;
   const version = Constants.expoConfig?.version || '1.0.0';
-  const syncText = localError || syncError
-    || (syncing ? 'Aktarılıyor…' : pendingCount ? `${pendingCount} değişiklik buluta aktarılmayı bekliyor.` : 'Tüm kayıtlar buluta aktarıldı.');
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
+  const syncText = localError
+    || (offline ? (pendingCount
+      ? `İnternet yok. ${pendingCount} değişiklik bu cihazda güvende; bağlantı gelince otomatik aktarılacak.`
+      : 'İnternet yok. Kayıtların bu cihazda; bağlantı gelince otomatik aktarılır.')
+    : syncError || (syncing ? 'Aktarılıyor…' : pendingCount ? `${pendingCount} değişiklik buluta aktarılmayı bekliyor.` : 'Tüm kayıtlar buluta aktarıldı.'));
 
   const signOutNow = async () => {
     try {
@@ -85,7 +91,7 @@ export default function SettingsScreen({ navigation }) {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>VERİLER</Text>
         <View style={[styles.settingRow, { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm }]}>
-          <Text accessibilityLiveRegion="polite" style={[styles.appearanceHint, (localError || syncError) && { color: colors.red }]}>{syncText}</Text>
+          <Text accessibilityLiveRegion="polite" style={[styles.appearanceHint, (localError || (syncError && !offline)) && { color: colors.red }]}>{syncText}</Text>
           <TouchableOpacity
             onPress={() => { void retrySync(); }}
             disabled={syncing}
