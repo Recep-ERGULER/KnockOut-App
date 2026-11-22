@@ -154,7 +154,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
       {/* Orijinal Header Tasarımı */}
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-          <Pressable disabled={saving} onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <Pressable disabled={saving} onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8}>
             <MaterialCommunityIcons name="arrow-left" size={28} color={colors.text} />
           </Pressable>
           <Text style={styles.headerTitle} numberOfLines={1}>Antrenman Yarat</Text>
@@ -199,7 +199,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
                     
                     <View style={styles.exerciseHeader}>
                       <Text style={styles.exerciseNameText} numberOfLines={1}>{index + 1}. {exercise.name}</Text>
-                      <Pressable onPress={() => handleRemoveExercise(exercise.id)} style={{ padding: 4, marginLeft: 'auto' }}>
+                      <Pressable onPress={() => handleRemoveExercise(exercise.id)} style={{ padding: 10, marginLeft: 'auto' }} accessibilityRole="button" accessibilityLabel={`${exercise.name} hareketini kaldır`}>
                         <MaterialCommunityIcons name="close-circle" size={24} color={colors.muted} />
                       </Pressable>
                     </View>
@@ -261,6 +261,8 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
                 <Pressable 
                   style={[styles.accordionHeader, isExpanded && styles.accordionHeaderActive]} 
                   onPress={() => toggleCategory(category.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isExpanded }}
                 >
                   <View style={styles.accordionHeaderLeft}>
                     <View style={[styles.iconWrap, { backgroundColor: colors.surfaceRaised }]}>
@@ -282,6 +284,8 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
                         <Pressable 
                           style={({ pressed }) => [styles.libraryAddBtn, pressed && { opacity: 0.6 }]}
                           onPress={() => handleAddFromLibrary(ex)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${ex.name} ekle`}
                         >
                           <MaterialCommunityIcons name="plus" size={18} color="#FFF" />
                           <Text style={styles.libraryAddBtnText}>Ekle</Text>

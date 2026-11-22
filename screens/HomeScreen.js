@@ -104,7 +104,6 @@ export default function HomeScreen({ navigation }) {
 
       // Özel antrenmansa kategori nesnesinin tamamını gönderir.
       // Hazır kategoriyse null gönderir.
-      customData: category.isCustom ? category : null
     });
   };
 

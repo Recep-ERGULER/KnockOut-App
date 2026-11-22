@@ -3,25 +3,33 @@ import { auth, db } from '../firebaseConfig';
 import { publicLeaderboardEntry } from '../utils/leaderboard';
 import { getAccount, markPending, updateAccount } from './localStore';
 import { deriveProfile } from './workoutLogic';
-import type { Pending, Profile, Program, Workout } from './models';
+/** @typedef {import('./models').Pending} Pending */
+/** @typedef {import('./models').Profile} Profile */
+/** @typedef {import('./models').Program} Program */
+/** @typedef {import('./models').Workout} Workout */
 
-const running = new Map<string, Promise<void>>();
-export function syncAccount(uid: string): Promise<void> {
+/** @type {Map<string, Promise<void>>} */
+const running = new Map();
+/** Aynı hesap için eşzamanlı çağrıları tek işlemde birleştirir. @param {string} uid @returns {Promise<void>} */
+export function syncAccount(uid) {
   const active = running.get(uid);
   if (active) return active;
   const operation = synchronize(uid).finally(() => running.delete(uid));
   running.set(uid, operation);
   return operation;
 }
-function checkUser(uid: string) {
+/** @param {string} uid */
+function checkUser(uid) {
   if (auth.currentUser?.uid !== uid) throw new Error('Oturum değişti; aktarım durduruldu.');
 }
-async function acknowledge(uid: string, op: Pending) {
+/** @param {string} uid @param {Pending} op */
+async function acknowledge(uid, op) {
   await updateAccount(uid, state => {
     state.pending = state.pending.filter(item => item.version !== op.version);
   });
 }
-async function synchronize(uid: string) {
+/** @param {string} uid */
+async function synchronize(uid) {
   checkUser(uid);
   const root = doc(db, 'users', uid);
   const [profileSnapshot, workoutsSnapshot, programsSnapshot] = await Promise.all([
@@ -29,7 +37,8 @@ async function synchronize(uid: string) {
   ]);
   checkUser(uid);
   await updateAccount(uid, state => {
-    const remoteProfile = (profileSnapshot.data() || {}) as Profile;
+    /** @type {Profile} */
+    const remoteProfile = profileSnapshot.data() || {};
     const profilePending = state.pending.some(op => op.kind === 'profile');
     if (!state.cloudReady) {
       // Preserve historical cloud PRs without inventing missing workout records.
@@ -37,12 +46,13 @@ async function synchronize(uid: string) {
       remoteProfile.legacyStats ??= remoteProfile.stats || {};
     }
     state.profile = profilePending ? { ...remoteProfile, ...state.profile,
-      manualPrs: { ...remoteProfile.manualPrs, ...state.profile.manualPrs } } : remoteProfile;
-    for (const [kind, snapshots] of [['workouts', workoutsSnapshot], ['programs', programsSnapshot]] as const) {
+      manualPrs: { ...remoteProfile.manualPrs, ...state.profile.manualPrs },
+      prResetAt: { ...remoteProfile.prResetAt, ...state.profile.prResetAt } } : remoteProfile;
+    for (const [kind, snapshots] of [['workouts', workoutsSnapshot], ['programs', programsSnapshot]]) {
       for (const snapshot of snapshots.docs) {
         if (state.pending.some(op => op.kind === kind && op.id === snapshot.id)) continue;
-        if (kind === 'workouts') state.workouts = [...state.workouts.filter(w => w.id !== snapshot.id), { ...snapshot.data(), id: snapshot.id } as Workout];
-        else state.programs = [...state.programs.filter(p => p.id !== snapshot.id), { ...snapshot.data(), id: snapshot.id } as Program];
+        if (kind === 'workouts') state.workouts = [...state.workouts.filter(w => w.id !== snapshot.id), /** @type {Workout} */ ({ ...snapshot.data(), id: snapshot.id })];
+        else state.programs = [...state.programs.filter(p => p.id !== snapshot.id), /** @type {Program} */ ({ ...snapshot.data(), id: snapshot.id })];
       }
     }
     state.profile = deriveProfile(state.profile, state.workouts);
@@ -69,7 +79,7 @@ async function synchronize(uid: string) {
   checkUser(uid);
   // Re-read the cloud ledger after uploads, so another device's sessions count too.
   const allWorkouts = await getDocs(collection(root, 'workouts'));
-  const profile = deriveProfile(state.profile, allWorkouts.docs.map(s => ({ ...s.data(), id: s.id }) as Workout));
+  const profile = deriveProfile(state.profile, allWorkouts.docs.map(s => /** @type {Workout} */ ({ ...s.data(), id: s.id })));
   await runTransaction(db, async transaction => {
     checkUser(uid);
     const current = await transaction.get(root);
@@ -86,7 +96,8 @@ async function synchronize(uid: string) {
   await acknowledge(uid, op);
 }
 
-export async function confirmPrivacy(uid: string, isPublic: boolean) {
+/** Paylaşım tercihini sunucu onayıyla değiştirir. @param {string} uid @param {boolean} isPublic */
+export async function confirmPrivacy(uid, isPublic) {
   checkUser(uid);
   // Ensure the newest locally saved profile/records are available before sharing.
   await syncAccount(uid);

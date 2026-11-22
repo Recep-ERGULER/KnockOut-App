@@ -1,6 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 
-let connection: Promise<SQLite.SQLiteDatabase> | undefined;
+/** @type {Promise<SQLite.SQLiteDatabase> | undefined} */
+let connection;
 function database() {
   if (!connection) connection = (async () => {
     const db = await SQLite.openDatabaseAsync('knockout-v2.db');
@@ -9,11 +10,13 @@ function database() {
   })();
   return connection;
 }
-export async function readAccount(uid: string): Promise<string | null> {
-  const row = await (await database()).getFirstAsync<{ payload: string }>('SELECT payload FROM accounts WHERE uid = ?', uid);
+/** @param {string} uid @returns {Promise<string | null>} */
+export async function readAccount(uid) {
+  const row = await (await database()).getFirstAsync('SELECT payload FROM accounts WHERE uid = ?', uid);
   return row?.payload ?? null;
 }
-export async function writeAccount(uid: string, payload: string): Promise<void> {
+/** @param {string} uid @param {string} payload @returns {Promise<void>} */
+export async function writeAccount(uid, payload) {
   // One SQLite statement atomically persists data and its pending sync operations.
   await (await database()).runAsync('INSERT INTO accounts (uid, payload) VALUES (?, ?) ON CONFLICT(uid) DO UPDATE SET payload = excluded.payload', uid, payload);
 }

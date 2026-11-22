@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Scroll
 import { LineChart } from 'react-native-gifted-charts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth } from '../firebaseConfig';
+import { LEADERBOARD_EXERCISES, leaderboardRecord } from '../utils/leaderboard';
 
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -159,29 +160,44 @@ export default function ProfileScreen({ navigation }) {
     );
   }
 
+  // Sıralama hareketlerinde henüz rekor yoksa elle eklenebilsin.
+  const renderMissingLeaderboardPrs = () => LEADERBOARD_EXERCISES
+    .filter(exercise => leaderboardRecord(userData?.prs, exercise) === 0)
+    .map(exercise => (
+      <View key={exercise} style={styles.prBox}>
+        <View style={styles.prLeft}>
+          <MaterialCommunityIcons name="trophy-outline" size={24} color={colors.muted} />
+          <Text style={styles.prExerciseName} numberOfLines={1}>{exercise.toUpperCase()}</Text>
+        </View>
+        <TouchableOpacity onPress={() => openPrEditModal(exercise, '')} style={styles.prEditBtn}
+          accessibilityRole="button" accessibilityLabel={`${exercise} için rekor ekle`} hitSlop={8}>
+          <MaterialCommunityIcons name="plus" size={20} color={colors.red} />
+        </TouchableOpacity>
+      </View>
+    ));
+
   const renderPRs = () => {
     const prs = userData?.prs;
-    if (!prs) return <View style={styles.emptyPrContainer}><Text style={styles.emptyPrText}>Henüz rekor kaydedilmedi.</Text></View>;
-
-    const prArray = Object.entries(prs).filter(([exercise]) => !exercise.toLowerCase().includes('mk-'));
-    if (prArray.length === 0) return <View style={styles.emptyPrContainer}><Text style={styles.emptyPrText}>Henüz rekor kaydedilmedi.</Text></View>;
+    const prArray = Object.entries(prs || {}).filter(([exercise]) => !exercise.toLowerCase().includes('mk-'));
+    if (prArray.length === 0) return <><View style={styles.emptyPrContainer}><Text style={styles.emptyPrText}>Henüz rekor kaydedilmedi.</Text></View>{renderMissingLeaderboardPrs()}</>;
 
     prArray.sort((a, b) => a[0].localeCompare(b[0]));
 
-    return prArray.map(([exercise, weight], index) => (
-      <View key={index} style={styles.prBox}>
+    return [...prArray.map(([exercise, weight]) => (
+      <View key={exercise} style={styles.prBox}>
         <View style={styles.prLeft}>
            <MaterialCommunityIcons name="crown" size={24} color={colors.red} />
            <Text style={styles.prExerciseName} numberOfLines={1}>{exercise.toUpperCase()}</Text>
         </View>
         <View style={styles.prRight}>
           <Text style={styles.prWeightText}>{weight} <Text style={styles.prUnit}>kg</Text></Text>
-          <TouchableOpacity onPress={() => openPrEditModal(exercise, weight)} style={styles.prEditBtn}>
+          <TouchableOpacity onPress={() => openPrEditModal(exercise, weight)} style={styles.prEditBtn}
+            accessibilityRole="button" accessibilityLabel={`${exercise} rekorunu düzenle`} hitSlop={8}>
             <MaterialCommunityIcons name="pencil-outline" size={20} color={colors.muted} />
           </TouchableOpacity>
         </View>
       </View>
-    ));
+    )), ...renderMissingLeaderboardPrs()];
   };
 
   return (
@@ -194,7 +210,7 @@ export default function ProfileScreen({ navigation }) {
           setEditWeight(userData?.weight != null ? String(userData.weight) : '');
           setEditHeight(userData?.height != null ? String(userData.height) : '');
           setIsEditModalVisible(true);
-        }} style={styles.editButtonIcon}>
+        }} style={styles.editButtonIcon} accessibilityRole="button" accessibilityLabel="Profili düzenle">
           <MaterialCommunityIcons name="pencil" size={24} color={colors.red} />
         </TouchableOpacity>
       </View>
@@ -339,8 +355,11 @@ export default function ProfileScreen({ navigation }) {
             <Text accessibilityLiveRegion="polite" style={{ color: weightError ? colors.red : colors.muted }}>
               {weightError || WEIGHT_HINT}
             </Text>
-            <TouchableOpacity style={styles.saveButton} onPress={handleSavePr} disabled={savingPr}>
-              {savingPr ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveButtonText}>GÜNCELLE</Text>}
+            <Text style={{ color: colors.muted, marginTop: 6 }}>
+              Girdiğin değer bu hareketin rekoru olur; daha önceki antrenmanlar onu geçersiz kılmaz. Rekoru kaldırmak için 0 gir.
+            </Text>
+            <TouchableOpacity style={styles.saveButton} onPress={handleSavePr} disabled={savingPr} accessibilityRole="button">
+              {savingPr ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveButtonText}>KAYDET</Text>}
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>

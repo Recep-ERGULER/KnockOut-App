@@ -153,7 +153,7 @@ export default function LeaderboardScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8}>
           <MaterialCommunityIcons name="arrow-left" size={28} color={colors.text} />
         </Pressable>
         <Text style={styles.title}>Liderlik Tablosu</Text>

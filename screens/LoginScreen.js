@@ -23,7 +23,7 @@ export default function LoginScreen({ navigation }) {
 
   const handleAuth = async () => {
     if(authLock.current) return;
-    if (email === '' || password === '') {
+    if (email.trim() === '' || password === '') {
       showCustomAlert("Eksik Bilgi", "Lütfen e-posta ve şifre alanlarını doldurun.");
       return;
     }
@@ -50,6 +50,8 @@ export default function LoginScreen({ navigation }) {
         errorMessage = "Şifreniz çok zayıf. En az 6 karakterli bir şifre belirleyin.";
       } else if (errorCode === 'auth/user-not-found' || errorCode === 'auth/invalid-credential') {
         errorMessage = "Bu e-posta veya şifre ile eşleşen bir hesap bulunamadı.";
+      } else if (errorCode === 'auth/network-request-failed') {
+        errorMessage = "İnternet bağlantısı yok. İlk giriş için bağlantı gerekir.";
       } else if (errorCode === 'auth/too-many-requests') {
         errorMessage = "Çok fazla başarısız deneme yaptınız. Lütfen daha sonra tekrar deneyin.";
       }
@@ -60,13 +62,13 @@ export default function LoginScreen({ navigation }) {
 
   // YENİ EKLENEN: ŞİFRE SIFIRLAMA FONKSİYONU
   const handleForgotPassword = async () => {
-    if (email === '') {
+    if (email.trim() === '') {
       showCustomAlert("Eksik Bilgi", "Lütfen şifrenizi sıfırlamak için e-posta kutucuğunu doldurun.");
       return;
     }
 
     try {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordResetEmail(auth, email.trim());
       showCustomAlert("Bağlantı Gönderildi", "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi. Lütfen gelen kutunuzu ve spam klasörünü kontrol edin.");
     } catch (error) {
       let errorMessage = "Şifre sıfırlama e-postası gönderilemedi. Lütfen tekrar deneyin.";

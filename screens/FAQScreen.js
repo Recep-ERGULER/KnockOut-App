@@ -14,7 +14,7 @@ const faqData = [
   },
   {
     "question": "Kayıtlarım nerede tutuluyor?",
-    "answer": "Antrenmanların, programların ve profilin önce bu cihaza, hesabına özel olarak kaydedilir. Bağlantı olduğunda arka planda buluta aktarılır."
+    "answer": "Antrenmanların, programların ve profilin önce bu cihaza, hesabına özel olarak kaydedilir. Bağlantı olduğunda arka planda buluta aktarılır. Aktarım durumunu Ayarlar ekranında görebilir, Şimdi eşitle ile hemen deneyebilirsin."
   },
   {
     "question": "Çıkış yaparsam geçmişim silinir mi?",
@@ -34,7 +34,7 @@ const faqData = [
   },
   {
     "question": "Boks ve ağırlık antrenmanları nasıl kaydediliyor?",
-    "answer": "Süreli hareketlerde raunt ve dinlenme sayaçları çalışır. Tekrarlı hareketlerde gerçekleştirdiğin tekrar ve varsa kullandığın ağırlığı girersin. Geçmişte setler ve raunt süreleri gösterilir."
+    "answer": "Süreli hareketlerde sayaç raundun süresini tutar; hedef süreye gelince raundu kendin bitirirsin. Dinlenme geri sayımla ilerler. Tekrarlı hareketlerde her setin sonunda gerçekleştirdiğin tekrarı ve varsa kullandığın ağırlığı girersin; tekrar alanını boş bırakırsan o set kaydedilmez. Geçmişte setler ve raunt süreleri gösterilir."
   },
   {
     "question": "Kendi programımı oluşturabilir miyim?",
@@ -46,7 +46,7 @@ const faqData = [
   },
   {
     "question": "Yanlış rekoru nasıl düzeltirim?",
-    "answer": "Elle girilmiş rekoru Profil ekranından düzenleyebilirsin. Rekor kaydedilmiş bir antrenmandan geliyorsa o hatalı antrenmanı da silmelisin; gösterilen rekor, eldeki geçerli kayıtların en yükseğidir."
+    "answer": "Profil ekranında rekorun yanındaki kalemle doğru değeri gir. Girdiğin değer o hareketin rekoru olur; önceki antrenmanlardaki daha yüksek değerler onu geçersiz kılmaz, sonraki antrenmanlar ise rekoru yine yükseltebilir. Rekoru kaldırmak için 0 gir. Sıralama hareketlerinde rekorun yoksa artı düğmesiyle ekleyebilirsin."
   },
   {
     "question": "Puan ve toplam ağırlık nasıl hesaplanıyor?",
@@ -88,7 +88,7 @@ export default function FAQScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.6 }]}>
+        <Pressable onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8} style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.6 }]}>
           <MaterialCommunityIcons name="arrow-left" size={28} color={colors.text} />
         </Pressable>
         <Text style={styles.title}>Sıkça Sorulan Sorular</Text>

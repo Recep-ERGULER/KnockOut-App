@@ -3,7 +3,8 @@ import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-export default function ThemeToggle({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) {
+/** @param {{ value: boolean, onChange: (value: boolean) => void }} props */
+export default function ThemeToggle({ value, onChange }) {
   const progress = useSharedValue(value ? 1 : 0);
   useEffect(() => {
     progress.set(withTiming(value ? 1 : 0, {

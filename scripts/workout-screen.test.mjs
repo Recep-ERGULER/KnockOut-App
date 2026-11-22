@@ -4,7 +4,20 @@ import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 
-function screen(initialDraft = null) {
+const defaultProgram = { id: 'test', title: 'Test', exercises: [
+  { id: 'one', name: 'Squat', sets: 2, reps: '5', rest: '60 sn' },
+  { id: 'two', name: 'Press', sets: 1, reps: '8', rest: '60 sn' },
+] };
+function loadCommonJs(relative) {
+  const source = fs.readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  vm.runInNewContext(code, { module, exports: module.exports, require: () => ({}), Date, Math }, { filename: relative });
+  return module.exports;
+}
+const workoutLogic = loadCommonJs('../services/workoutLogic.js');
+
+function screen(initialDraft = null, program = defaultProgram) {
   const states = []; let cursor = 0; let tree;
   const saved = [];
   const drafts = [];
@@ -22,10 +35,6 @@ function screen(initialDraft = null) {
     useEffect() {},
     useCallback: callback => callback,
   };
-  const program = { id: 'test', title: 'Test', exercises: [
-    { id: 'one', name: 'Squat', sets: 2, reps: '5', rest: '60 sn' },
-    { id: 'two', name: 'Press', sets: 1, reps: '8', rest: '60 sn' },
-  ] };
   const native = Object.fromEntries(['ActivityIndicator','KeyboardAvoidingView','Modal','Pressable','ScrollView','Text','TextInput','View'].map(name => [name,name]));
   const mocks = {
     react: React,
@@ -35,27 +44,29 @@ function screen(initialDraft = null) {
     '@expo/vector-icons': { MaterialCommunityIcons: 'Icon' },
     '../components/AccountProvider': { useAccount: () => ({ retrySync: async () => {} }) },
     '../services/localStore': { makeId: () => 'stable-id', saveWorkout: async (uid, value) => saved.push(value), saveDraft: async (uid, value) => { if (failDraft) throw Error('disk'); drafts.push(value); } },
-    '../services/workoutLogic': { remaining: () => 5, elapsed: () => 0 },
+    '../services/workoutLogic': { ...workoutLogic, remaining: () => 5, elapsed: () => 0 },
     '../utils/weightValidation': { isValidWeight: value => value === '' || Number(value) >= 0 && Number(value) <= 600 },
-    '../firebaseConfig': { auth: { currentUser: { uid: 'alice' } } },
-    '../data/workouts': { getCategoryById: id => ({ ...program, id }) },
+    '../data/workouts': { getCategoryById: id => id === 'missing' ? undefined : ({ ...program, id }), getExerciseUsesWeight: ex => ex.usesWeight === true },
     '../theme/theme': { radius: {}, shadows: {}, spacing: {}, typography: {} },
     '../theme/ThemeContext': { useTheme: () => ({ colors: {} }) },
   };
-  const source = fs.readFileSync(new URL('../screens/ActiveWorkoutScreen.js', import.meta.url), 'utf8') + '\nexport { ActiveSession };';
+  const source = fs.readFileSync(new URL('../screens/ActiveWorkoutScreen.js', import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { fileName: 'screen.jsx', compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS } }).outputText;
   const module = { exports: {} };
   vm.runInNewContext(code, { module, exports: module.exports, React, require: name => {
     if (!(name in mocks)) throw Error(name); return mocks[name];
   }, Date, setInterval, clearInterval, setTimeout, clearTimeout });
-  const render = () => { cursor = 0; tree = module.exports.ActiveSession({ category: program, initialDraft, navigation: { reset() {}, goBack() { exits++; } } }); };
+  const render = () => { cursor = 0; tree = module.exports.ActiveSession({ uid: 'alice', category: program, initialDraft, navigation: { reset() {}, goBack() { exits++; } } }); };
   const hidden = node => node?.type === 'Modal' && !node.props.visible;
   const text = node => hidden(node) ? '' : typeof node === 'string' || typeof node === 'number' ? String(node) : (node?.children?.map(text).join(' ') || '').replace(/\s+/g, ' ');
   const find = (node, label) => hidden(node) ? undefined : node?.type === 'Pressable' && (text(node).includes(label) || node.props.accessibilityLabel === label) ? node : node?.children?.map(child => find(child,label)).find(Boolean);
+  const findInput = (node, label) => hidden(node) ? undefined : node?.type === 'TextInput' && node.props.accessibilityLabel === label ? node : node?.children?.map(child => findInput(child, label)).find(Boolean);
   render();
   return { saved, drafts, exits: () => exits, failDraft: () => { failDraft = true; }, select: module.exports.selectWorkoutSession,
     back() { const handled = hardwareBack(); render(); return handled; },
-    text: () => text(tree), async click(label) { const button = find(tree,label); assert.ok(button, label); await button.props.onPress(); render(); } };
+    text: () => text(tree),
+    input(label, value) { const node = findInput(tree, label); assert.ok(node, label); node.props.onChangeText(value); render(); },
+    async click(label) { const button = find(tree,label); assert.ok(button, label); await button.props.onPress(); render(); } };
 }
 
 test('restored workout skips preparation, rest and whole exercises without required inputs', async () => {
@@ -101,12 +112,43 @@ test('failed checkpoint keeps exit dialog open and does not navigate away', asyn
 
 test('new selection ignores prior draft; only explicit resume restores it', () => {
   const s = screen();
-  const draft = { id: 'old-session', program: { id: 'old-program' } };
-  const program = { id: 'new-program' };
-  assert.equal(s.select({ workoutData: program }, draft).category, program);
-  assert.equal(s.select({ workoutData: program }, draft).initialDraft, null);
+  const exercises = [{ id: 'a', name: 'A', sets: 1, reps: '5', rest: '60 sn' }];
+  const draft = { id: 'old-session', program: { id: 'old-program', title: 'Old', exercises } };
+  const custom = { id: 'custom-1', title: 'Mine', exercises };
+  assert.equal(s.select({ categoryId: 'custom-1' }, draft, [custom]).category, custom);
+  assert.equal(s.select({ categoryId: 'custom-1' }, draft, [custom]).initialDraft, null);
   assert.equal(s.select({ categoryId: 'new-category' }, draft).category.id, 'new-category');
+  assert.equal(s.select({ categoryId: 'missing' }, draft).category, undefined);
   assert.equal(s.select({ resume: 'true' }, draft).initialDraft, draft);
   assert.equal(s.select({ resume: 'true' }, draft).category, draft.program);
   assert.equal(s.select({ resume: 'true' }, null).category, undefined);
+  assert.equal(s.select({ resume: 'true' }, { id: 'bad', program: { id: 'x' } }).category, undefined);
+});
+
+test('strength sets store entered reps and weight; empty reps skips the record', async () => {
+  const s = screen(null, { id: 'p', title: 'P', exercises: [
+    { id: 'one', name: 'Squat', sets: 2, reps: '5', rest: '0 sn', usesWeight: true },
+    { id: 'two', name: 'Gard', sets: 1, reps: '60 sn', rest: '60 sn', trackingType: 'round' },
+  ] });
+  await s.click('Hazırlığı Atla');
+  s.input('Gerçekleşen tekrar', '6'); s.input('Set ağırlığı, kilogram', '80');
+  await s.click('Seti Bitir & Dinlen');
+  await s.click('Dinlenmeyi Atla');
+  s.input('Gerçekleşen tekrar', '');
+  await s.click('Egzersizi Bitir');
+  await s.click('Hazırlığı Atla');
+  await s.click('Egzersizi Bitir');
+  await s.click('Kaydet ve Çık');
+  const [record] = s.saved;
+  assert.deepEqual(JSON.parse(JSON.stringify(record.sets.map(set => [set.name, set.type, set.reps, set.weight]))), [['Squat', 'strength', 6, 80], ['Gard', 'round', 0, 0]]);
+  assert.equal(record.weights.Squat, 80);
+});
+
+test('invalid reps block the set and show a message', async () => {
+  const s = screen();
+  await s.click('Hazırlığı Atla');
+  s.input('Gerçekleşen tekrar', '999');
+  await s.click('Seti Bitir & Dinlen');
+  assert.match(s.text(), /Tekrarı 1–200 arasında gir/);
+  assert.match(s.text(), /SET 1 \/ 2/);
 });

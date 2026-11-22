@@ -6,7 +6,7 @@ export const darkColors = {
 
 export const lightColors = {
   background: '#F2F2F7', surface: '#FFFFFF', surfaceRaised: '#E5E5EA', border: '#C6C6C8',
-  red: '#D90429', redDark: '#8D0801', text: '#1C1C1E', muted: '#8E8E93',
+  red: '#D90429', redDark: '#8D0801', text: '#1C1C1E', muted: '#636366',
 };
 
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 };

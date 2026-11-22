@@ -1,6 +1,8 @@
 // screens/SettingsScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Constants from 'expo-constants';
+import { useAccount } from '../components/AccountProvider';
 import { useEffect } from 'react';
 import Animated, { Easing, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import ThemeToggle from '../components/ThemeToggle';
@@ -27,16 +29,30 @@ export default function SettingsScreen({ navigation }) {
   }));
   
   const styles = getStyles(colors);
+  const { account, syncing, syncError, localError, retrySync } = useAccount();
+  const pendingCount = account?.pending.length || 0;
+  const version = Constants.expoConfig?.version || '1.0.0';
+  const syncText = localError || syncError
+    || (syncing ? 'Aktarılıyor…' : pendingCount ? `${pendingCount} değişiklik buluta aktarılmayı bekliyor.` : 'Tüm kayıtlar buluta aktarıldı.');
 
-  // Çıkış yapma fonksiyonu
-  const handleLogout = async () => {
+  const signOutNow = async () => {
     try {
       await signOut(auth);
-      // Çıkış yaptıktan sonra Welcome (veya Login) ekranına dön
       // Expo Router's auth guard removes protected screens. Local data stays scoped to UID.
     } catch (error) {
       console.error("Çıkış hatası:", error);
+      Alert.alert('Çıkış yapılamadı', 'Tekrar dene.');
     }
+  };
+  // Çıkış yerel kayıtları silmez; ama aktarılmamış değişiklikler yalnızca bu cihazda kalır.
+  const handleLogout = () => {
+    const unsynced = pendingCount > 0 || !!account?.draft;
+    Alert.alert('Hesaptan çık', unsynced
+      ? 'Buluta aktarılmamış değişikliklerin veya yarım kalan bir antrenmanın var. Bunlar yalnızca bu cihazda kalır; aynı hesapla tekrar giriş yaptığında açılır.'
+      : 'Bu cihazdaki kayıtların korunur; aynı hesapla tekrar giriş yaptığında açılır.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Çıkış yap', style: 'destructive', onPress: () => { void signOutNow(); } },
+    ]);
   };
   return (
     <AnimatedSafeAreaView style={[styles.container, backgroundStyle]} edges={['top']}>
@@ -44,6 +60,7 @@ export default function SettingsScreen({ navigation }) {
         <Text style={styles.title}>Ayarlar</Text>
       </View>
 
+      <ScrollView contentContainerStyle={{ paddingBottom: spacing.lg }} showsVerticalScrollIndicator={false}>
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>GÖRÜNÜM</Text>
         <View style={styles.settingRow}>
@@ -64,6 +81,7 @@ export default function SettingsScreen({ navigation }) {
         <TouchableOpacity 
           style={styles.settingRow} 
           onPress={() => navigation.navigate('FAQ')}
+          accessibilityRole="button"
           activeOpacity={0.7}
         >
           <View style={styles.settingLeft}>
@@ -74,16 +92,31 @@ export default function SettingsScreen({ navigation }) {
         </TouchableOpacity>
       </View>
       
-      {/* Boşluğu doldurup butonu aşağı itiyoruz */}
-      <View style={{ flex: 1 }} />
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>VERİLER</Text>
+        <View style={[styles.settingRow, { flexDirection: 'column', alignItems: 'stretch', gap: spacing.sm }]}>
+          <Text accessibilityLiveRegion="polite" style={[styles.appearanceHint, (localError || syncError) && { color: colors.red }]}>{syncText}</Text>
+          <TouchableOpacity
+            onPress={() => { void retrySync(); }}
+            disabled={syncing}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: syncing, busy: syncing }}
+            style={[styles.syncButton, syncing && { opacity: 0.6 }]}
+          >
+            {syncing ? <ActivityIndicator color={colors.red} /> : <MaterialCommunityIcons name="cloud-sync-outline" size={20} color={colors.red} />}
+            <Text style={styles.syncButtonText}>Şimdi eşitle</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+      </ScrollView>
 
       {/* ÇIKIŞ BUTONU */}
-      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} accessibilityRole="button">
         <MaterialCommunityIcons name="logout" size={24} color={colors.red} />
         <Text style={styles.logoutText}>HESAPTAN ÇIKIŞ YAP</Text>
       </TouchableOpacity>
       
-      <Text style={styles.versionInfo}>Boks S&C v1.0.0</Text>
+      <Text style={styles.versionInfo}>Boks S&C v{version}</Text>
     </AnimatedSafeAreaView>
   );
 }
@@ -104,5 +137,7 @@ const getStyles = (colors) => StyleSheet.create({
   logoutButton: { backgroundColor: colors.surface, marginHorizontal: spacing.md, marginBottom: spacing.md, flexDirection: 'row', padding: spacing.md, borderRadius: radius.md, justifyContent: 'center', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderColor: colors.red },
   logoutText: { ...typography.title, color: colors.red, fontSize: 16 },
   
-  versionInfo: { ...typography.body, textAlign: 'center', marginBottom: spacing.xl, color: colors.muted, opacity: 0.5 },
+  syncButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, minHeight: 44, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceRaised },
+  syncButtonText: { ...typography.title, fontSize: 15, color: colors.red },
+  versionInfo: { ...typography.body, textAlign: 'center', marginBottom: spacing.xl, color: colors.muted },
 });

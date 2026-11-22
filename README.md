@@ -1,56 +1,39 @@
-# Welcome to your Expo app 👋
+# Knockout (Boks S&C)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Boks ve kuvvet antrenmanı takip uygulaması. Expo SDK 58, React Native 0.88 ve Expo Router ile yazıldı. Uygulama kodu JavaScript'tir (`.js`); tipler JSDoc ile belgelenir.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Başlatma
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Expo Go ile açabilir ya da development build kullanabilirsin. Uzak bildirimler Android'de Expo Go'da çalışmaz; uygulama şu an bildirim kurmuyor.
 
-### Other setup steps
+## Kontroller
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+npm run lint   # expo lint
+npm test       # yerel kayıt, senkronizasyon ve antrenman ekranı testleri
+```
 
-## Learn more
+`typescript` paketi yalnızca araç bağımlılığı olarak durur: ESLint'in Expo yapılandırması onu eş bağımlılık olarak ister, testler de JSX'i onunla dönüştürür. Projede `.ts`/`.tsx` dosyası ve `tsconfig.json` yoktur.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Klasörler
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- `src/app/` Expo Router ekranları. Her dosya bir rota, `_layout.js` gezinmeyi tanımlar. Rota dosyaları `screens/` içindeki ekranları açar.
+- `screens/` ekran bileşenleri.
+- `components/` ortak bileşenler; `AccountProvider.js` oturum, yerel hesap ve senkronizasyon durumunu sağlar.
+- `services/` yerel kayıt (`localStore.js`, `persistence*.js`), Firestore senkronizasyonu (`sync.js`), antrenman hesapları (`workoutLogic.js`) ve veri modeli (`models.js`).
+- `data/workouts.js` hazır programlar. `utils/` doğrulama ve sıralama yardımcıları.
+- `firestore.rules` Firestore güvenlik kuralları. Yayımlama adımları: `docs/firestore-setup.md`.
+- `docs/offline-and-rollback.md` çevrimdışı çalışma ve geri dönüş notları.
 
-## Join the community
+## Veri ve senkronizasyon
 
-Join our community of developers creating universal apps.
+Kayıtlar önce cihaza yazılır (Android/iOS: SQLite, web: AsyncStorage) ve bir aktarım kuyruğuyla Firestore'a gönderilir. Ayarlar ekranı bekleyen değişiklikleri gösterir; **Şimdi eşitle** aktarımı hemen dener.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Derleme
+
+EAS ile derlenir: `npx eas-cli@latest build --profile development` (bkz. `eas.json`). `ios/` ve `android/` klasörleri elle düzenlenmez.

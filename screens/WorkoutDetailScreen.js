@@ -1,10 +1,10 @@
 // screens/WorkoutDetailScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useAccount } from '../components/AccountProvider';
 import { saveProgram } from '../services/localStore';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getWorkoutCategories } from '../data/workouts';
-import { auth } from '../firebaseConfig';
 import { shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -12,16 +12,18 @@ export default function WorkoutDetailScreen({ route, navigation }) {
   const { colors, isDarkMode } = useTheme();
   const styles = getStyles(colors, isDarkMode);
   
-  // Arka Plan Mantığı: Özel program mı yoksa hazır program mı kontrolü
-  const { categoryId, customData } = route.params || {};
-  const category = customData ? customData : getWorkoutCategories().find(c => c.id === categoryId);
+  // Arka Plan Mantığı: Özel program hesaptan, hazır program veri dosyasından okunur.
+  const { account, user } = useAccount();
+  const { categoryId } = route.params || {};
+  const category = account?.programs.find(p => p.id === categoryId && !p.deleted)
+    || getWorkoutCategories().find(c => c.id === categoryId);
 
   if (!category) {
     return (
       <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
         <MaterialCommunityIcons name="alert-circle-outline" size={48} color={colors.red} />
         <Text style={{ color: colors.text, marginTop: 10, fontSize: 18 }}>Program bulunamadı.</Text>
-        <Pressable onPress={() => navigation.goBack()} style={{ marginTop: 20, padding: 10, backgroundColor: colors.surfaceRaised, borderRadius: 16 }}>
+        <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={{ marginTop: 20, padding: 10, minHeight: 44, justifyContent: 'center', backgroundColor: colors.surfaceRaised, borderRadius: 16 }}>
           <Text style={{ color: colors.text }}>Geri Dön</Text>
         </Pressable>
       </SafeAreaView>
@@ -37,16 +39,27 @@ export default function WorkoutDetailScreen({ route, navigation }) {
         style: 'destructive',
         onPress: async () => {
           try {
-            const currentUser = auth.currentUser;
-            if (currentUser) {
-              await saveProgram(currentUser.uid, { ...category, deleted: true });
-              navigation.navigate('Home');
-            }
+            if (!user) throw new Error('Oturum bulunamadı.');
+            await saveProgram(user.uid, { ...category, deleted: true });
+            navigation.goBack();
           } catch (error) {
             console.error("Silme hatası:", error);
+            Alert.alert('Silinemedi', 'Program silinemedi. Tekrar dene.');
           }
         }
       }
+    ]);
+  };
+
+  // Yarım kalan antrenman varken yeni başlangıç taslağın üzerine yazar; önce sor.
+  const startWorkout = () => {
+    const start = () => navigation.navigate('ActiveWorkout', { categoryId: category.id });
+    const draft = account?.draft;
+    if (!draft) { start(); return; }
+    Alert.alert('Yarım kalan antrenmanın var', `“${draft.program?.title || 'Antrenman'}” kaldığı yerde bekliyor. Yeni antrenman başlatırsan o ilerleme silinir.`, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Yarım kalana devam et', onPress: () => navigation.navigate('ActiveWorkout', { resume: 'true' }) },
+      { text: 'Yeniyi başlat', style: 'destructive', onPress: start },
     ]);
   };
 
@@ -55,14 +68,14 @@ export default function WorkoutDetailScreen({ route, navigation }) {
       {/* Üst Header */}
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <Pressable onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8}>
             <MaterialCommunityIcons name="arrow-left" size={28} color={colors.text} />
           </Pressable>
           <Text style={styles.headerTitle} numberOfLines={1}>{category.title}</Text>
         </View>
         
         {category.isCustom && (
-          <Pressable onPress={handleDeleteCustomWorkout} style={styles.deleteBtn}>
+          <Pressable onPress={handleDeleteCustomWorkout} style={styles.deleteBtn} accessibilityRole="button" accessibilityLabel="Programı sil" hitSlop={8}>
             <MaterialCommunityIcons name="trash-can-outline" size={26} color={colors.red} />
           </Pressable>
         )}
@@ -148,7 +161,8 @@ export default function WorkoutDetailScreen({ route, navigation }) {
       <View style={styles.footer}>
         <Pressable 
           style={({ pressed }) => [styles.startBtn, pressed && { opacity: 0.8 }]}
-          onPress={() => navigation.navigate('ActiveWorkout', { categoryId: category.id, workoutData: category })}
+          accessibilityRole="button"
+          onPress={startWorkout}
         >
           <MaterialCommunityIcons name="play-circle" size={24} color="#FFF" />
           <Text style={styles.startBtnText}>Antrenmanı Başlat</Text>

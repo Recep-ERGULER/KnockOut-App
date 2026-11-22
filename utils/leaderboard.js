@@ -8,16 +8,28 @@ export const LEADERBOARD_EXERCISES = [
 ];
 export const LEADERBOARD_KEYS = ['squat', 'deadlift', 'bench_press', 'weighted_pullup', 'farmers_walk'];
 export const leaderboardKey = name => LEADERBOARD_KEYS[LEADERBOARD_EXERCISES.indexOf(name)];
+// Programlarda aynı hareket farklı yazılabiliyor; bu adlar da aynı sıralamaya sayılır.
+/** @type {Object<string, string[]>} */
+export const LEADERBOARD_ALIASES = {
+  'Bench Press - Floor Press': ['Bench Press / Floor Press'],
+};
+/** Bir sıralama hareketi için profildeki en yüksek rekor (takma adlar dahil). @param {Object<string, number>} prs @param {string} exercise */
+export function leaderboardRecord(prs, exercise) {
+  let best = 0;
+  for (const name of [exercise, ...(LEADERBOARD_ALIASES[exercise] || [])]) {
+    const weight = prs?.[name];
+    if (typeof weight === 'number' && Number.isFinite(weight) && weight > 0 && weight <= 600) best = Math.max(best, weight);
+  }
+  return best;
+}
 
 export function publicLeaderboardEntry(profile) {
   if (profile.isPublic !== true) return null;
 
   const prs = {};
   for (const exercise of LEADERBOARD_EXERCISES) {
-    const weight = profile.prs?.[exercise];
-    if (typeof weight === 'number' && Number.isFinite(weight) && weight > 0 && weight <= 600) {
-      prs[leaderboardKey(exercise)] = weight;
-    }
+    const weight = leaderboardRecord(profile.prs, exercise);
+    if (weight > 0) prs[leaderboardKey(exercise)] = weight;
   }
 
   return {
@@ -25,24 +37,5 @@ export function publicLeaderboardEntry(profile) {
       ? profile.displayName.trim().slice(0, 100) || 'İsimsiz Savaşçı'
       : 'İsimsiz Savaşçı',
     prs,
-  };
-}
-
-export function workoutProfileChanges(profile, weights, totalWeight) {
-  const prs = { ...profile.prs };
-  for (const [exercise, input] of Object.entries(weights)) {
-    const weight = Number(input);
-    const name = exercise.replace(/[~*/\[\]]/g, '-');
-    if (Number.isFinite(weight) && weight > 0 && weight <= 600 && weight > (prs[name] || 0)) {
-      prs[name] = weight;
-    }
-  }
-  return {
-    prs,
-    stats: {
-      ...profile.stats,
-      totalWorkouts: (profile.stats?.totalWorkouts || 0) + 1,
-      totalWeight: (profile.stats?.totalWeight || 0) + totalWeight,
-    },
   };
 }

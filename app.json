@@ -36,7 +36,6 @@
       "expo-notifications"
     ],
     "experiments": {
-      "typedRoutes": true,
       "reactCompiler": true
     },
     "extra": {

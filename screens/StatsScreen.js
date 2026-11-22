@@ -37,6 +37,7 @@ export default function StatsScreen() {
     known.find(c => c.id === w.categoryId) || { id: w.categoryId, title: w.categoryTitle || 'Özel program', icon: 'clipboard-edit-outline' }
   ])).values()];
   const remove = async ids => {
+    if (!user) return;
     try { await deleteWorkouts(user.uid,ids); void retrySync(); }
     catch { Alert.alert('Silinemedi','Kayıtların korunuyor. Tekrar dene.'); }
   };
@@ -75,7 +76,7 @@ export default function StatsScreen() {
               <MaterialCommunityIcons name="timer-outline" size={14} color={colors.text} />
               <Text style={styles.durationText}>{Math.ceil(item.duration / 60)} dk</Text>
             </View>
-            <Pressable onPress={() => deleteSingleWorkout(item.id)} style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.5 }]}>
+            <Pressable onPress={() => deleteSingleWorkout(item.id)} accessibilityRole="button" accessibilityLabel={`${formatDate(item.date)} tarihli antrenmanı sil`} hitSlop={8} style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.5 }]}>
               <MaterialCommunityIcons name="delete-outline" size={20} color={colors.muted} />
             </Pressable>
           </View>
@@ -115,7 +116,7 @@ export default function StatsScreen() {
       <View style={styles.header}>
         <Text style={styles.title}>İstatistikler</Text>
         {history.length > 0 && (
-          <Pressable onPress={clearAllHistory} style={({ pressed }) => [pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={clearAllHistory} accessibilityRole="button" accessibilityLabel="Tüm antrenman geçmişini sil" hitSlop={8} style={({ pressed }) => [pressed && { opacity: 0.6 }]}>
             <MaterialCommunityIcons name="trash-can-outline" size={26} color={colors.muted} />
           </Pressable>
         )}
@@ -159,6 +160,8 @@ export default function StatsScreen() {
                 {/* AÇILIR-KAPANIR KATEGORİ ÇUBUĞU */}
                 <Pressable 
                   onPress={() => toggleCategory(category.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: !!isExpanded }}
                   style={({ pressed }) => [
                     styles.accordionHeader,
                     isExpanded && styles.accordionHeaderActive,

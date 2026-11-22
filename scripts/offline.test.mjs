@@ -47,7 +47,7 @@ function fixture() {
     const key = name.startsWith('.') ? path.resolve(parent, name) : name;
     if (mocks[key]) return mocks[key];
     if (modules.has(key)) return modules.get(key).exports;
-    const filename = ['.ts', '.js'].map(ext => key + ext).find(file => fs.existsSync(file));
+    const filename = ['.js'].map(ext => key + ext).find(file => fs.existsSync(file));
     if (!filename) throw Error(`Unknown module ${key}`);
     const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
     const module = { exports: {} }; modules.set(key, module);
@@ -169,4 +169,35 @@ test('rollback preview is read-only; apply preserves a rescue copy and unrelated
   assert.equal(fs.readFileSync(path.join(directory, 'unrelated.txt'), 'utf8'), 'keep');
   const rescue = fs.readdirSync(path.join(directory, '.expo/checkpoints')).find(name => name.startsWith('before-restore-'));
   assert.equal(fs.readFileSync(path.join(directory, '.expo/checkpoints', rescue, 'original.txt'), 'utf8'), 'after');
+});
+
+test('manual record replaces earlier workouts, later workouts can raise it, zero removes it', async () => {
+  const f = fixture();
+  await f.store.saveWorkout('alice', workout('one'));
+  assert.equal((await f.store.getAccount('alice')).profile.prs.Squat, 100);
+  await f.store.saveProfile('alice', { prs: { Squat: 90 } });
+  assert.equal((await f.store.getAccount('alice')).profile.prs.Squat, 90);
+  await f.store.saveProfile('alice', { prs: { Squat: 0 } });
+  assert.equal((await f.store.getAccount('alice')).profile.prs.Squat, undefined);
+  const later = { ...workout('two'), date: new Date(Date.now() + 60000).toISOString(), weights: { Squat: 110 } };
+  await f.store.saveWorkout('alice', later);
+  assert.equal((await f.store.getAccount('alice')).profile.prs.Squat, 110);
+});
+test('leaderboard counts the program spelling of bench press', () => {
+  const { utils } = fixture();
+  const entry = utils.publicLeaderboardEntry({ isPublic: true, displayName: 'Ada', prs: { 'Bench Press / Floor Press': 70, Squat: 100 } });
+  assert.deepEqual(plain(entry.prs), { squat: 100, bench_press: 70 });
+});
+test('bench press alias points at a real program exercise', () => {
+  const source = fs.readFileSync(path.join(root, 'data/workouts.js'), 'utf8');
+  const { utils } = fixture();
+  assert.ok(source.includes('"name": "Squat"'));
+  assert.ok(utils.LEADERBOARD_ALIASES['Bench Press - Floor Press'].every(name => source.includes(`"name": "${name}"`)));
+});
+test('runnable program check rejects malformed programs', () => {
+  const { logic } = fixture();
+  assert.equal(logic.runnableProgram({ id: 'x', title: 'X', exercises: [{ name: 'A', sets: 3, reps: '6–8 / taraf', rest: '60 sn' }] }), true);
+  for (const bad of [null, { id: 'x', title: 'X', exercises: [] }, { id: 'x', title: 'X', exercises: [{ name: 'A', reps: '5', rest: '60 sn' }] }, { title: 'X', exercises: [{ name: 'A', sets: 1, reps: '5', rest: '1' }] }])
+    assert.equal(logic.runnableProgram(bad), false);
+  assert.equal(logic.seconds('0 sn'), 0);
 });

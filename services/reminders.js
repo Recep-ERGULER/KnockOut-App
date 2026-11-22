@@ -1,7 +1,8 @@
 import { Platform } from 'react-native';
 const identifier = 'knockout-daily-reminder';
 // Cancel schedules created by older versions; no new reminders are scheduled.
-export async function removeLegacyReminder(): Promise<void> {
+/** @returns {Promise<void>} */
+export async function removeLegacyReminder() {
   if (Platform.OS === 'web') return;
   // SDK 58: load only the local scheduler. The package index also initializes
   // remote push registration, which is unsupported in Android Expo Go.

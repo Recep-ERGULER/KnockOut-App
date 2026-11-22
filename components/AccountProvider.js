@@ -1,18 +1,33 @@
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { auth } from '../firebaseConfig';
 import { getAccount, initializeLocal, subscribeLocal } from '../services/localStore';
 import { syncAccount } from '../services/sync';
-import type { Account } from '../services/models';
 
-type AccountContext = { user: User | null; account: Account | null; ready: boolean;
-  syncing: boolean; syncError: string; retrySync: () => Promise<void>; localError: string };
-const Context = createContext<AccountContext | null>(null);
-export function AccountProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+/** @typedef {import('firebase/auth').User} User */
+/** @typedef {import('../services/models').Account} Account */
+/**
+ * @typedef {Object} AccountContextValue
+ * @property {User | null} user
+ * @property {Account | null} account
+ * @property {boolean} ready
+ * @property {boolean} syncing
+ * @property {string} syncError
+ * @property {() => Promise<boolean>} retrySync true: aktarım başarılı
+ * @property {string} localError
+ */
+
+/** @type {import('react').Context<AccountContextValue | null>} */
+const Context = createContext(null);
+const FIRST_CHECK_MS = 15000;
+const MAX_DELAY_MS = 300000;
+
+/** @param {{ children: import('react').ReactNode }} props */
+export function AccountProvider({ children }) {
+  const [user, setUser] = useState(/** @type {User | null} */ (null));
   const [ready, setReady] = useState(false);
-  const [loaded, setLoaded] = useState<{ uid: string; account: Account } | null>(null);
+  const [loaded, setLoaded] = useState(/** @type {{ uid: string, account: Account } | null} */ (null));
   const [localError, setLocalError] = useState('');
   const [syncError, setSyncError] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -20,14 +35,18 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const uid = user?.uid;
   const account = loaded?.uid === uid ? loaded?.account ?? null : null;
   const retrySync = useCallback(async () => {
-    if (!uid) return;
+    if (!uid) return false;
     setSyncing(true);
-    try { await syncAccount(uid); if (auth.currentUser?.uid === uid) setSyncError(''); }
-    catch (error) {
+    try {
+      await syncAccount(uid);
+      if (auth.currentUser?.uid === uid) setSyncError('');
+      return true;
+    } catch (error) {
       if (auth.currentUser?.uid === uid) {
-        const code = (error as { code?: string }).code;
+        const code = /** @type {{ code?: string }} */ (error).code;
         setSyncError(code === 'permission-denied' ? 'Bulut erişimi reddedildi. Verilerin bu cihazda kayıtlı.' : 'Buluta aktarım bekliyor. Verilerin bu cihazda kayıtlı.');
       }
+      return false;
     } finally { setSyncing(false); }
   }, [uid]);
   useEffect(() => {
@@ -46,24 +65,28 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [uid, user?.email, retrySync]);
   useEffect(() => {
     if (!uid) return;
+    // Retry only while something is waiting for the cloud. Back off after failures
+    // (15 s → 5 min) and return to the base interval after a success.
     let failures = 0;
-    let timeout: ReturnType<typeof setTimeout>;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timeout;
     let alive = true;
     const loop = async () => {
       if (AppState.currentState === 'active') {
         const state = await getAccount(uid).catch(() => null);
-        if (state && (state.pending.length || !state.cloudReady || failures > 0)) {
-          await retrySync(); failures = Math.min(failures + 1, 4);
+        if (state && (state.pending.length || !state.cloudReady)) {
+          failures = (await retrySync()) ? 0 : Math.min(failures + 1, 4);
         } else failures = 0;
       }
-      if (alive) timeout = setTimeout(loop, Math.min(300000, 15000 * 2 ** failures));
+      if (alive) timeout = setTimeout(loop, Math.min(MAX_DELAY_MS, FIRST_CHECK_MS * 2 ** failures));
     };
-    timeout = setTimeout(loop, 15000);
+    timeout = setTimeout(loop, FIRST_CHECK_MS);
     const sub = AppState.addEventListener('change', value => { if (value === 'active') void retrySync(); });
     return () => { alive = false; clearTimeout(timeout); sub.remove(); };
   }, [uid, retrySync]);
   return <Context.Provider value={{ user, account, ready, syncing, syncError, retrySync, localError }}>{children}</Context.Provider>;
 }
+/** @returns {AccountContextValue} */
 export function useAccount() {
   const value = useContext(Context);
   if (!value) throw new Error('AccountProvider gerekli.');
