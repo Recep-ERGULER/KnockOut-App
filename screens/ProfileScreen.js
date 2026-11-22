@@ -7,6 +7,7 @@ import { confirmPrivacy } from '../services/sync';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LineChart } from 'react-native-gifted-charts';
+import { useNetworkState } from 'expo-network';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth } from '../firebaseConfig';
 import { LEADERBOARD_EXERCISES, leaderboardRecord } from '../utils/leaderboard';
@@ -35,6 +36,14 @@ export default function ProfileScreen({ navigation }) {
   const isPublic = userData.isPublic === true;
   const historyData = (account?.workouts || []).filter(w => !w.deleted);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
+  // The switch moves the moment it is tapped; the server confirmation follows in the
+  // background and the switch returns to its old position only if that fails.
+  const [pendingPublic, setPendingPublic] = useState(/** @type {boolean | null} */ (null));
+  const shownPublic = pendingPublic ?? isPublic;
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
+  // Once the saved profile shows the new value, stop overriding it (render-time update).
+  if (pendingPublic !== null && !savingPrivacy && isPublic === pendingPublic) setPendingPublic(null);
 
   // PROFİL VE PR STATE'LERİ
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
@@ -59,13 +68,18 @@ export default function ProfileScreen({ navigation }) {
 
   const handleTogglePublic = async (newValue) => {
     if (savingPrivacy) return;
+    if (offline) {
+      alert('İnternet gerekiyor', 'Paylaşım ayarı sunucuda onaylanarak değişir. Bağlantı gelince tekrar dene.', undefined, { icon: 'cloud-off-outline' });
+      return;
+    }
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    setPendingPublic(newValue);
     setSavingPrivacy(true);
     try {
-      const currentUser = auth.currentUser;
-      if (currentUser) {
-        await confirmPrivacy(currentUser.uid, newValue);
-      }
+      await confirmPrivacy(currentUser.uid, newValue);
     } catch (error) {
+      setPendingPublic(null);
       console.error("Gizlilik güncellenirken hata oluştu:", error);
       const permissionDenied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
       alert('Değişiklik kaydedilemedi', permissionDenied
@@ -243,13 +257,18 @@ export default function ProfileScreen({ navigation }) {
               <View style={{ flex: 1, paddingRight: 10 }}>
                 <Text style={styles.publicToggleTitle}>Rekorlarımı Herkese Aç</Text>
                 <Text style={styles.publicToggleDesc}>Yalnızca görünen adın ve rekorların paylaşılır. E-posta, boy ve kilon gizli kalır.</Text>
+                {savingPrivacy && <View style={styles.privacyStatus} accessibilityLiveRegion="polite">
+                  <ActivityIndicator size="small" color={colors.muted} />
+                  <Text style={styles.privacyStatusText}>{pendingPublic ? 'Paylaşım açılıyor…' : 'Paylaşım kapatılıyor…'}</Text>
+                </View>}
               </View>
               <Switch
-                disabled={savingPrivacy}
-                value={isPublic}
+                value={shownPublic}
                 onValueChange={handleTogglePublic}
+                accessibilityLabel="Rekorlarımı herkese aç"
+                accessibilityState={{ busy: savingPrivacy }}
                 trackColor={{ false: colors.border, true: colors.redDark }}
-                thumbColor={isPublic ? colors.red : colors.muted}
+                thumbColor={shownPublic ? colors.red : colors.muted}
               />
             </View>
             <TouchableOpacity style={styles.leaderboardBtn} onPress={() => navigation.navigate('Leaderboard')}>
@@ -389,6 +408,8 @@ const getStyles = (colors) => StyleSheet.create({
   leaderboardCard: { backgroundColor: colors.surface, marginHorizontal: spacing.lg, marginBottom: spacing.xl, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
   publicToggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
   publicToggleTitle: { ...typography.title, fontSize: 16, color: colors.text },
+  privacyStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  privacyStatusText: { color: colors.muted, fontSize: 12 },
   publicToggleDesc: { ...typography.body, fontSize: 13, color: colors.muted, marginTop: 4, lineHeight: 18 },
   leaderboardBtn: { backgroundColor: colors.red, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: radius.sm, gap: spacing.sm },
   leaderboardBtnText: { color: '#FFF', fontSize: 15, fontWeight: 'bold', letterSpacing: 1 },
