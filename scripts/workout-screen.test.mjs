@@ -83,7 +83,9 @@ test('restored workout skips preparation, rest and whole exercises without requi
   await s.click('Hazırlığı Atla');
   assert.match(s.text(), /Press/);
   await s.click('Egzersizi Bitir');
-  assert.match(s.text(), /Günün Rekorları \(Opsiyonel\)/);
+  // No weighted exercise in this program: the bodyweight summary replaces the kg form.
+  assert.match(s.text(), /Hareket Özeti/);
+  assert.doesNotMatch(s.text(), /Günün Rekorları/);
   await s.click('Kaydet ve Çık');
   assert.equal(s.saved.length, 1);
   assert.equal(s.saved[0].id, 'stable-id');
@@ -154,4 +156,11 @@ test('invalid reps block the set and show a message', async () => {
   await s.click('Seti Bitir & Dinlen');
   assert.match(s.text(), /Tekrarı 1–200 arasında gir/);
   assert.match(s.text(), /SET 1 \/ 2/);
+});
+
+test('weighted programs still ask for the records of the day on the finish screen', async () => {
+  const s = screen(null, { id: 'w', title: 'W', exercises: [{ id: 'one', name: 'Squat', sets: 1, reps: '5', rest: '0 sn', usesWeight: true }] });
+  await s.click('Hazırlığı Atla');
+  await s.click('Egzersizi Bitir');
+  assert.match(s.text(), /Günün Rekorları \(Opsiyonel\)/);
 });

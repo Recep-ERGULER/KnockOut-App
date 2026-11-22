@@ -378,6 +378,82 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     </Pressable>
   );
 
+  // Ağırlıksız (boks, kondisyon, vücut ağırlığı) antrenmanlar için ayrı bitiş ekranı:
+  // kg sorulmaz; raunt, set ve süre özeti gösterilir.
+  if (isFinished && weightedExercises.length === 0) {
+    const summary = exercises
+      .filter((ex, index, list) => list.findIndex(item => item.name === ex.name) === index)
+      .map(ex => {
+        const done = sets.filter(set => set.name === ex.name);
+        return { ex, round: isTimed(ex), count: done.length,
+          secs: done.reduce((sum, set) => sum + (set.seconds || 0), 0),
+          reps: done.reduce((sum, set) => sum + (set.reps || 0), 0) };
+      });
+    const roundSets = sets.filter(set => set.type === 'round');
+    const activeSeconds = roundSets.reduce((sum, set) => sum + (set.seconds || 0), 0);
+    const totalReps = sets.reduce((sum, set) => sum + (set.reps || 0), 0);
+    const tiles = [
+      { icon: 'timer-outline', label: 'Toplam süre', value: formatTime(globalTime) },
+      roundSets.length > 0
+        ? { icon: 'boxing-glove', label: 'Raunt', value: String(roundSets.length) }
+        : { icon: 'repeat', label: 'Set', value: String(sets.length) },
+      roundSets.length > 0
+        ? { icon: 'fire', label: 'Aktif çalışma', value: formatTime(activeSeconds) }
+        : { icon: 'arm-flex-outline', label: 'Toplam tekrar', value: String(totalReps) },
+      { icon: 'star-four-points-outline', label: 'Kazanılan puan', value: '+200' },
+    ];
+    return (
+      <SafeAreaView style={styles.container}>
+        {exitDialog}
+        <ScrollView contentContainerStyle={styles.doneScroll} showsVerticalScrollIndicator={false}>
+          <Animated.View style={styles.doneHero} entering={revealIn}>
+            <View style={styles.doneBadgeOuter}>
+              <View style={styles.doneBadgeInner}>
+                <MaterialCommunityIcons name="check-bold" size={44} color="#FFF" />
+              </View>
+            </View>
+            <Text style={styles.doneEyebrow}>ANTRENMAN TAMAMLANDI</Text>
+            <Text accessibilityRole="header" style={styles.doneTitle}>Ringden alnının akıyla çıktın!</Text>
+            <Text style={styles.doneProgram} numberOfLines={2}>{category.title}</Text>
+          </Animated.View>
+
+          <View style={styles.doneGrid}>
+            {tiles.map(tile => (
+              <View key={tile.label} style={styles.doneTile} accessible accessibilityLabel={`${tile.label}: ${tile.value}`}>
+                <MaterialCommunityIcons name={tile.icon} size={22} color={colors.red} />
+                <Text style={styles.doneTileValue}>{tile.value}</Text>
+                <Text style={styles.doneTileLabel}>{tile.label}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.doneSection}>
+            <Text style={styles.doneSectionTitle}>Hareket Özeti</Text>
+            {summary.map(({ ex, round, count, secs, reps }, index) => (
+              <View key={ex.id || ex.name} style={[styles.doneRow, index === summary.length - 1 && { borderBottomWidth: 0 }]}>
+                <View style={[styles.doneRowIcon, count === 0 && { opacity: 0.4 }]}>
+                  <MaterialCommunityIcons name={round ? 'timer-sand' : 'arm-flex-outline'} size={18} color={colors.red} />
+                </View>
+                <Text style={[styles.doneRowName, count === 0 && { color: colors.muted }]} numberOfLines={2}>{ex.name}</Text>
+                <Text style={styles.doneRowValue}>
+                  {count === 0 ? 'Atlandı' : round ? `${count} raunt · ${formatTime(secs)}` : `${count} set${reps ? ` · ${reps} tekrar` : ''}`}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {!!weightError && <Text accessibilityLiveRegion="polite" style={{ color: colors.red, textAlign: 'center' }}>{weightError}</Text>}
+        </ScrollView>
+
+        <View style={styles.bottomBar}>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }} disabled={saving} onPress={saveAndExit} style={({ pressed }) => [styles.actionButton, pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] }]}>
+            <Text style={styles.buttonText}>{saving ? 'Kaydediliyor…' : 'Kaydet ve Çık'}</Text>
+            <MaterialCommunityIcons name="content-save-check" size={24} color="#FFF" />
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (isFinished) {
     return (
       <SafeAreaView style={styles.container}>
@@ -411,7 +487,6 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
               <Text style={styles.recordsSubtitle}>Kaldırdığın maksimum ağırlıkları kaydet. En fazla 3 rakam, 0–600 kg.</Text>
               
               {weightError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.red, marginBottom: 12 }}>{weightError}</Text> : null}
-              {weightedExercises.length === 0 && <Text style={styles.recordsSubtitle}>Bu antrenmanda ağırlıklı hareket yok.</Text>}
               {weightedExercises.map((ex) => (
                 <View key={ex.id} style={styles.recordRow}>
                   <Text style={styles.recordExName} numberOfLines={1}>{ex.name}</Text>
@@ -616,5 +691,22 @@ const getStyles = (colors) => StyleSheet.create({
   recordExName: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '600', paddingRight: spacing.sm },
   recordInputWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surfaceRaised, paddingHorizontal: 12, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },
   recordInput: { color: colors.red, fontSize: 18, fontWeight: 'bold', width: 45, textAlign: 'center', paddingVertical: 8 },
+  doneScroll: { padding: spacing.lg, paddingBottom: spacing.xl * 2, gap: spacing.lg },
+  doneHero: { alignItems: 'center', paddingTop: spacing.md },
+  doneBadgeOuter: { width: 112, height: 112, borderRadius: 56, borderWidth: 2, borderColor: colors.redDark, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
+  doneBadgeInner: { width: 84, height: 84, borderRadius: 42, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center', ...shadows.card },
+  doneEyebrow: { color: colors.red, fontSize: 11, fontWeight: '800', letterSpacing: 1.8, marginBottom: 6 },
+  doneTitle: { ...typography.display, fontSize: 26, textAlign: 'center', color: colors.text },
+  doneProgram: { color: colors.muted, fontSize: 15, fontWeight: '600', textAlign: 'center', marginTop: 6 },
+  doneGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  doneTile: { flexGrow: 1, flexBasis: '45%', minHeight: 96, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 4 },
+  doneTileValue: { color: colors.text, fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  doneTileLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  doneSection: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  doneSectionTitle: { ...typography.title, fontSize: 17, color: colors.text, marginBottom: spacing.sm },
+  doneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  doneRowIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center' },
+  doneRowName: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '600' },
+  doneRowValue: { color: colors.text, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   recordUnit: { color: colors.muted, fontSize: 14, fontWeight: 'bold' }
 });
