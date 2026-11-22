@@ -5,7 +5,7 @@
 3. Editörün tamamını proje kökündeki `firestore.rules` içeriğiyle değiştir. Kod bloğu işaretlerini yapıştırma.
 4. Publish düğmesine bas. Uygulamada **Şimdi eşitle** seçeneğini kullan.
 
-Yerel dosya Firebase'deki kuralları otomatik yayımlamaz. Bu çalışmada yayımlama yapılmadı. Eski kurallar yeni alt koleksiyonlara izin vermiyorsa aktarım bekler; cihazdaki kayıt silinmez.
+Yerel dosya Firebase'deki kuralları otomatik yayımlamaz. 22 Kasım 2026'da Console'daki yayımlanmış kurallar bu dosyayla birebir aynıydı; dosyayı değiştirirsen yukarıdaki adımlarla yeniden yayımla. Eski kurallar yeni alt koleksiyonlara izin vermiyorsa aktarım bekler; cihazdaki kayıt silinmez.
 
 ## Veri modeli
 

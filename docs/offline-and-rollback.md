@@ -46,7 +46,7 @@ Telefon verileri ve Firebase bu işlemle geri alınmaz. Yeni SQLite kayıtları 
 - `npm run lint`: aktif uygulama klasörlerinin tamamı.
 - Proje JavaScript'e çevrildi; `typecheck` betiği ve `tsconfig.json` kaldırıldı. Tipler JSDoc ile belgelenir.
 - Android ve web üretim paketleri oluşturuldu. Fiziksel cihazda bildirim izni, uçak modu, çıkış/giriş ve zorla kapatma ayrıca denenmeli.
-- Firebase kuralları yerelde hazır; yayımlama ve gerçek sunucu/emülatör kontrolü tamamlanmadı. `docs/firestore-setup.md` adımlarını izle.
+- Firebase kuralları yayımlı (22 Kasım 2026'da Console ile aynı olduğu doğrulandı). Emülatör testi yapılmadı; `docs/firestore-setup.md` içindeki iki hesaplı kontrol listesini kullan.
 - İki cihazda aynı profil/program aynı anda düzenlenirse son aktarım kazanır. Antrenmanlar ayrı kimlikle korunur; özetler eşitlemede hesaplanır.
 - Tüm hesap verisi tek yerel belge olarak saklanır ve bulut geçmişi eşitlemede okunur. Çok büyük geçmişler için sayfalama/artımlı eşitleme sonraki ölçeklendirme işidir.
 - Uygulama içinden hesap silme, Excel/PDF dışa aktarma ve rekorların gerçekliğini doğrulama henüz yok; yardım ekranı bunları mevcutmuş gibi göstermiyor.
