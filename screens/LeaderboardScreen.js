@@ -3,6 +3,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { collection, FieldPath, onSnapshot, limit, orderBy, query, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useNetworkState } from 'expo-network';
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth, db } from '../firebaseConfig';
@@ -21,6 +22,11 @@ export default function LeaderboardScreen({ navigation }) {
   const [leaderboardData, setLeaderboardData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  // When the shown list came from this device's last copy; null once live data arrives.
+  const [cachedAt, setCachedAt] = useState(/** @type {string | null} */ (null));
+  const [serverLate, setServerLate] = useState(false);
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
   const [retryVersion, setRetryVersion] = useState(0);
 
   // ÇÖZÜM 1: Array.from ile daha güvenli ve geniş kapasiteli bir (20 elemanlı) animasyon dizisi oluşturuyoruz.
@@ -58,7 +64,7 @@ export default function LeaderboardScreen({ navigation }) {
     }
   }, [loading, leaderboardData, animatedValues, selectedExercise]);
 
-  const fetchLeaderboard = () => { setLoading(true); setLoadError(''); setRetryVersion(value=>value+1); };
+  const fetchLeaderboard = () => { setLoading(true); setLoadError(''); setServerLate(false); setRetryVersion(value=>value+1); };
   useEffect(() => {
     let active = true, receivedServer = false;
     const uid = auth.currentUser?.uid;
@@ -67,12 +73,13 @@ export default function LeaderboardScreen({ navigation }) {
       if (!active || receivedServer || !raw) return;
       try {
         const cached = JSON.parse(raw);
-        setLeaderboardData(cached.data); setLoading(false);
-        setLoadError('Son kayıt · '+new Date(cached.at).toLocaleString('tr-TR'));
+        // Show the last copy at once, quietly. Its date is shown only if live data
+        // does not follow (offline or slow), so online users see no flashing label.
+        setLeaderboardData(cached.data); setLoading(false); setCachedAt(cached.at);
       } catch { /* Ignore a corrupt cache; keep the live request. */ }
     }).catch(()=>{});
     const timer=setTimeout(()=>{
-      if(active && !receivedServer) { setLoading(false); setLoadError('Güncel sıralama alınamadı. Varsa son kayıtlar gösteriliyor.'); }
+      if(active && !receivedServer) { setLoading(false); setServerLate(true); setLoadError('Güncel sıralama alınamadı.'); }
     },8000);
     const field=new FieldPath('prs',leaderboardKey(selectedExercise));
     const q=query(collection(db,'leaderboard'),where(field,'>',0),orderBy(field,'desc'),limit(10));
@@ -80,7 +87,7 @@ export default function LeaderboardScreen({ navigation }) {
       if(!active || auth.currentUser?.uid!==uid || snapshot.metadata.fromCache) return;
       receivedServer=true;
       const data=snapshot.docs.map(item=>({id:item.id,name:item.data().displayName || 'İsimsiz Savaşçı',weight:item.data().prs[leaderboardKey(selectedExercise)]}));
-      setLeaderboardData(data); setLoading(false); setLoadError('');
+      setLeaderboardData(data); setLoading(false); setLoadError(''); setCachedAt(null); setServerLate(false);
       void AsyncStorage.setItem(key,JSON.stringify({data,at:new Date().toISOString()})).catch(()=>{});
     },()=>{
       if(active) { setLoading(false); setLoadError('Sıralama yüklenemedi. Bağlantını ve erişim izinlerini kontrol et.'); }
@@ -173,7 +180,7 @@ export default function LeaderboardScreen({ navigation }) {
           {EXERCISES.map((ex) => (
             <Pressable 
               key={ex} 
-              onPress={() => { if (ex !== selectedExercise) { setLoading(true); setLoadError(''); setLeaderboardData([]); setSelectedExercise(ex); } }}
+              onPress={() => { if (ex !== selectedExercise) { setLoading(true); setLoadError(''); setCachedAt(null); setServerLate(false); setLeaderboardData([]); setSelectedExercise(ex); } }}
               style={[styles.filterChip, selectedExercise === ex && styles.filterChipActive]}
             >
               <Text style={[styles.filterText, selectedExercise === ex && styles.filterTextActive]}>
@@ -184,14 +191,19 @@ export default function LeaderboardScreen({ navigation }) {
         </ScrollView>
       </View>
 
-      {!!loadError && leaderboardData.length > 0 && <Text style={{color:colors.muted,padding:12}}>{loadError}</Text>}
+      {!!cachedAt && (offline || serverLate) && leaderboardData.length > 0 && <View style={styles.offlineNote} accessibilityLiveRegion="polite">
+        <MaterialCommunityIcons name="cloud-off-outline" size={16} color={colors.muted} />
+        <Text style={styles.offlineNoteText}>
+          {offline ? 'İnternet yok' : 'Güncel sıralama alınamadı'} · son güncelleme {new Date(cachedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+        </Text>
+      </View>}
       <Text style={{color:colors.muted,paddingHorizontal:16,fontSize:12}}>Kullanıcıların beyan ettiği rekorlar.</Text>
       <View style={styles.listContainer}>
         {loading ? (
           <ActivityIndicator size="large" color={colors.red} style={{ marginTop: 50 }} />
         ) : loadError && leaderboardData.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>{loadError}</Text>
+            <Text style={styles.emptyText}>{offline ? 'İnternet yok. Sıralamayı görmek için bağlantı gerekiyor.' : loadError}</Text>
             <Pressable onPress={() => { setLoading(true); setLoadError(''); void fetchLeaderboard(); }} accessibilityRole="button">
               <Text style={[styles.emptyText, { color: colors.red }]}>Tekrar dene</Text>
             </Pressable>
@@ -267,6 +279,8 @@ export default function LeaderboardScreen({ navigation }) {
 }
 
 const getStyles = (colors) => StyleSheet.create({
+  offlineNote: { flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: 16, marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.surfaceRaised },
+  offlineNoteText: { color: colors.muted, fontSize: 12, flexShrink: 1 },
   container: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   title: { ...typography.display, fontSize: 24, color: colors.text },
