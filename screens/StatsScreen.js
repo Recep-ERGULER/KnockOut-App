@@ -4,7 +4,8 @@ import { useAccount } from '../components/AccountProvider';
 import { deleteWorkouts, importLegacyHistory } from '../services/localStore';
 
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useDialog } from '../components/DialogProvider';
 import Animated from 'react-native-reanimated';
 import { listLayout, revealIn, revealOut } from '../components/motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -31,6 +32,7 @@ export default function StatsScreen() {
   const styles = getStyles(colors);
   
   const { user, account, retrySync } = useAccount();
+  const alert = useDialog();
   const history = [...(account?.workouts || [])].filter(w => !w.deleted).sort((a,b) => new Date(b.date)-new Date(a.date));
   const totalTime = history.reduce((n,w) => n+(w.duration||0),0);
   const [expandedCategories, setExpandedCategories] = useState({});
@@ -41,18 +43,20 @@ export default function StatsScreen() {
   const remove = async ids => {
     if (!user) return;
     try { await deleteWorkouts(user.uid,ids); void retrySync(); }
-    catch { Alert.alert('Silinemedi','Kayıtların korunuyor. Tekrar dene.'); }
+    catch { alert('Silinemedi','Kayıtların korunuyor. Tekrar dene.', undefined, { icon: 'cloud-alert' }); }
   };
-  const clearAllHistory = () => Alert.alert('Antrenman geçmişini sil',
+  const clearAllHistory = () => alert('Antrenman geçmişini sil',
     'Bu hesaptaki antrenmanlar silinecek; antrenmanlardan hesaplanan toplamlar ve rekorlar güncellenecek. Elle girilen rekorların korunur. Bağlantı gelince buluta aktarılır.',
-    [{text:'İptal',style:'cancel'},{text:'Sil',style:'destructive',onPress:()=>remove(history.map(w=>w.id))}]);
-  const deleteSingleWorkout = id => Alert.alert('Kaydı sil','Bu antrenman ve toplamlarına katkısı kaldırılacak.',
-    [{text:'İptal',style:'cancel'},{text:'Sil',style:'destructive',onPress:()=>remove([id])}]);
-  const importOld = () => Alert.alert('Eski geçmiş sana mı ait?',
+    [{text:'İptal',style:'cancel'},{text:'Tümünü sil',style:'destructive',icon:'trash-can-outline',onPress:()=>remove(history.map(w=>w.id))}],
+    { icon: 'trash-can-outline', eyebrow: 'GEÇMİŞİ SİL' });
+  const deleteSingleWorkout = id => alert('Kaydı sil','Bu antrenman ve toplamlarına katkısı kaldırılacak. Bu işlem geri alınamaz.',
+    [{text:'İptal',style:'cancel'},{text:'Sil',style:'destructive',icon:'trash-can-outline',onPress:()=>remove([id])}],
+    { icon: 'trash-can-outline', eyebrow: 'ANTRENMANI SİL' });
+  const importOld = () => alert('Eski geçmiş sana mı ait?',
     'Önceki sürüm geçmişe hesap kimliği eklemiyordu. Yalnızca bu cihazdaki eski kayıtlar sana aitse aktar. Orijinal kopya korunur.',
     [{text:'Vazgeç',style:'cancel'},{text:'Bana ait, aktar',onPress:async()=>{
-      try { await importLegacyHistory(user.uid); void retrySync(); } catch(e) { Alert.alert('Aktarılamadı',e.message); }
-    }}]);
+      try { await importLegacyHistory(user.uid); void retrySync(); } catch(e) { alert('Aktarılamadı',e.message, undefined, { icon: 'cloud-alert' }); }
+    }}], { icon: 'history', eyebrow: 'ESKİ GEÇMİŞ' });
 
   // YENİ: Kategori çubuğuna basıldığında açıp kapatan fonksiyon
   const toggleCategory = (categoryId) => {

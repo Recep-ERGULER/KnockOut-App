@@ -1,8 +1,9 @@
 // screens/SettingsScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useAccount } from '../components/AccountProvider';
+import { useDialog } from '../components/DialogProvider';
 import ThemeToggle from '../components/ThemeToggle';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { radius, spacing, typography } from '../theme/theme';
@@ -18,6 +19,7 @@ export default function SettingsScreen({ navigation }) {
   
   const styles = getStyles(colors);
   const { account, syncing, syncError, localError, retrySync } = useAccount();
+  const alert = useDialog();
   const pendingCount = account?.pending.length || 0;
   const version = Constants.expoConfig?.version || '1.0.0';
   const syncText = localError || syncError
@@ -29,18 +31,18 @@ export default function SettingsScreen({ navigation }) {
       // Expo Router's auth guard removes protected screens. Local data stays scoped to UID.
     } catch (error) {
       console.error("Çıkış hatası:", error);
-      Alert.alert('Çıkış yapılamadı', 'Tekrar dene.');
+      alert('Çıkış yapılamadı', 'Tekrar dene.');
     }
   };
   // Çıkış yerel kayıtları silmez; ama aktarılmamış değişiklikler yalnızca bu cihazda kalır.
   const handleLogout = () => {
     const unsynced = pendingCount > 0 || !!account?.draft;
-    Alert.alert('Hesaptan çık', unsynced
+    alert('Hesaptan çık', unsynced
       ? 'Buluta aktarılmamış değişikliklerin veya yarım kalan bir antrenmanın var. Bunlar yalnızca bu cihazda kalır; aynı hesapla tekrar giriş yaptığında açılır.'
       : 'Bu cihazdaki kayıtların korunur; aynı hesapla tekrar giriş yaptığında açılır.', [
       { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Çıkış yap', style: 'destructive', onPress: () => { void signOutNow(); } },
-    ]);
+      { text: 'Çıkış yap', style: 'destructive', icon: 'logout', onPress: () => { void signOutNow(); } },
+    ], { icon: unsynced ? 'cloud-upload-outline' : 'logout', eyebrow: 'HESAP' });
   };
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -58,7 +60,7 @@ export default function SettingsScreen({ navigation }) {
           </View>
           <ThemeToggle
             value={isDarkMode} 
-            onChange={value => setIsDarkMode(value).catch(() => Alert.alert('Kaydedilemedi', 'Tema tercihi kaydedilemedi.'))}
+            onChange={value => setIsDarkMode(value).catch(() => alert('Kaydedilemedi', 'Tema tercihi kaydedilemedi.'))}
           />
         </View>
       </View>

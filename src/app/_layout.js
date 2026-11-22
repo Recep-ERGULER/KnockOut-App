@@ -5,6 +5,7 @@ import { useEffect, useMemo } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AccountProvider, useAccount } from '../../components/AccountProvider';
+import { DialogProvider } from '../../components/DialogProvider';
 import { ThemeProvider, useTheme } from '../../theme/ThemeContext';
 import { removeLegacyReminder } from '../../services/reminders';
 
@@ -47,5 +48,5 @@ export default function RootLayout() {
   useEffect(() => {
     void removeLegacyReminder().catch(error => console.warn('Eski hatırlatıcı kaldırılamadı:', error));
   }, []);
-  return <SafeAreaProvider><ThemeProvider><AccountProvider><Routes /></AccountProvider></ThemeProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><ThemeProvider><DialogProvider><AccountProvider><Routes /></AccountProvider></DialogProvider></ThemeProvider></SafeAreaProvider>;
 }

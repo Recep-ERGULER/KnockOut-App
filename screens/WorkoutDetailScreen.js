@@ -3,8 +3,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { useAccount } from '../components/AccountProvider';
 import ThemedDialog from '../components/ThemedDialog';
+import { useDialog } from '../components/DialogProvider';
 import { saveProgram } from '../services/localStore';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getWorkoutCategories } from '../data/workouts';
 import { shadows, spacing, typography } from '../theme/theme';
@@ -17,6 +18,7 @@ export default function WorkoutDetailScreen({ route, navigation }) {
   // Arka Plan Mantığı: Özel program hesaptan, hazır program veri dosyasından okunur.
   const { account, user } = useAccount();
   const [resumePromptVisible, setResumePromptVisible] = useState(false);
+  const alert = useDialog();
   const { categoryId } = route.params || {};
   const category = account?.programs.find(p => p.id === categoryId && !p.deleted)
     || getWorkoutCategories().find(c => c.id === categoryId);
@@ -35,23 +37,24 @@ export default function WorkoutDetailScreen({ route, navigation }) {
 
   // Akıllı Silme Mantığı: Sadece kullanıcının kendi oluşturduğu programı UID ile siler
   const handleDeleteCustomWorkout = () => {
-    Alert.alert('Antrenmanı Sil', 'Bu özel antrenmanı silmek istediğine emin misin?', [
+    alert('Programı sil', `“${category.title}” programı silinecek. Geçmişteki antrenman kayıtların korunur.`, [
       { text: 'İptal', style: 'cancel' },
       { 
         text: 'Sil', 
         style: 'destructive',
+        icon: 'trash-can-outline',
         onPress: async () => {
-          if (!user) { Alert.alert('Oturum bulunamadı', 'Tekrar giriş yap.'); return; }
+          if (!user) { alert('Oturum bulunamadı', 'Tekrar giriş yap.'); return; }
           try {
             await saveProgram(user.uid, { ...category, deleted: true });
             navigation.goBack();
           } catch (error) {
             console.error("Silme hatası:", error);
-            Alert.alert('Silinemedi', 'Program silinemedi. Tekrar dene.');
+            alert('Silinemedi', 'Program silinemedi. Tekrar dene.', undefined, { icon: 'cloud-alert' });
           }
         }
       }
-    ]);
+    ], { icon: 'trash-can-outline', eyebrow: 'PROGRAMI SİL' });
   };
 
   // Yarım kalan antrenman varken yeni başlangıç taslağın üzerine yazar; önce sor.

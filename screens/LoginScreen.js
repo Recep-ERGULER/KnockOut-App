@@ -1,8 +1,10 @@
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
 
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useDialog } from '../components/DialogProvider';
 import { auth } from '../firebaseConfig';
+import { useTheme } from '../theme/ThemeContext';
 
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -11,15 +13,11 @@ export default function LoginScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [isLogin, setIsLogin] = useState(true);
 
-  const [alertVisible, setAlertVisible] = useState(false);
-  const [alertTitle, setAlertTitle] = useState('');
-  const [alertMessage, setAlertMessage] = useState('');
-
-  const showCustomAlert = (title, message) => {
-    setAlertTitle(title);
-    setAlertMessage(message);
-    setAlertVisible(true);
-  };
+  const { colors } = useTheme();
+  const styles = getStyles(colors);
+  const alert = useDialog();
+  /** Hata ve bilgi pencereleri temaya uygun ortak pencereyle gösterilir. */
+  const showCustomAlert = (title, message, icon = 'alert-circle-outline') => alert(title, message, undefined, { icon });
 
   const handleAuth = async () => {
     if(authLock.current) return;
@@ -70,7 +68,7 @@ export default function LoginScreen({ navigation }) {
 
     try {
       await sendPasswordResetEmail(auth, email.trim());
-      showCustomAlert("Bağlantı Gönderildi", "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi. Lütfen gelen kutunuzu ve spam klasörünü kontrol edin.");
+      showCustomAlert("Bağlantı Gönderildi", "Şifre sıfırlama bağlantısı e-posta adresinize gönderildi. Lütfen gelen kutunuzu ve spam klasörünü kontrol edin.", 'email-check-outline');
     } catch (error) {
       let errorMessage = "Şifre sıfırlama e-postası gönderilemedi. Lütfen tekrar deneyin.";
       
@@ -98,19 +96,24 @@ export default function LoginScreen({ navigation }) {
         <TextInput
           style={styles.input}
           placeholder="E-posta"
-          placeholderTextColor="#666"
+          placeholderTextColor={colors.muted}
           value={email}
           onChangeText={setEmail}
           keyboardType="email-address"
+          autoComplete="email"
+          textContentType="emailAddress"
+          accessibilityLabel="E-posta"
           autoCapitalize="none"
         />
         <TextInput
           style={styles.input}
           placeholder="Şifre"
-          placeholderTextColor="#666"
+          placeholderTextColor={colors.muted}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
+          autoComplete={isLogin ? "current-password" : "new-password"}
+          accessibilityLabel="Şifre"
         />
         
         {/* YENİ EKLENEN: ŞİFREMİ UNUTTUM BUTONU */}
@@ -141,53 +144,24 @@ export default function LoginScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* ÖZEL TEMALI UYARI PENCERESİ */}
-      <Modal
-        animationType="fade"
-        transparent={true}
-        visible={alertVisible}
-        onRequestClose={() => setAlertVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
-            <Text style={styles.modalTitle}>{alertTitle}</Text>
-            <Text style={styles.modalMessage}>{alertMessage}</Text>
-            <TouchableOpacity 
-              style={styles.modalButton} 
-              onPress={() => setAlertVisible(false)}
-            >
-              <Text style={styles.modalButtonText}>TAMAM</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#121212', justifyContent: 'center', padding: 20 },
+const getStyles = (colors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background, justifyContent: 'center', padding: 20 },
   headerContainer: { marginBottom: 50, alignItems: 'center' },
-  title: { fontSize: 42, fontWeight: '900', color: '#E53935', letterSpacing: 2, marginBottom: 10 },
-  subtitle: { fontSize: 18, color: '#FFF', opacity: 0.8 },
+  title: { fontSize: 42, fontWeight: '900', color: colors.red, letterSpacing: 2, marginBottom: 10 },
+  subtitle: { fontSize: 18, color: colors.text, opacity: 0.8 },
   inputContainer: { marginBottom: 30 },
-  input: { backgroundColor: '#1E1E1E', color: '#FFF', fontSize: 16, padding: 15, borderRadius: 8, marginBottom: 15, borderBottomWidth: 2, borderBottomColor: '#E53935' },
-  
-  // YENİ EKLENEN STİLLER
-  forgotPasswordBtn: { alignSelf: 'flex-end', marginTop: -5, marginBottom: 15 },
-  forgotPasswordText: { color: '#aaa', fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
-  
-  mainButton: { backgroundColor: '#E53935', padding: 18, borderRadius: 8, alignItems: 'center', elevation: 5 },
+  input: { backgroundColor: colors.surface, color: colors.text, fontSize: 16, padding: 15, borderRadius: 8, marginBottom: 15, borderBottomWidth: 2, borderBottomColor: colors.red },
+  forgotPasswordBtn: { alignSelf: 'flex-end', marginTop: -5, marginBottom: 15, minHeight: 44, justifyContent: 'center' },
+  forgotPasswordText: { color: colors.muted, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
+  mainButton: { backgroundColor: colors.red, padding: 18, borderRadius: 8, alignItems: 'center', elevation: 5 },
   mainButtonText: { color: '#FFF', fontSize: 18, fontWeight: 'bold', letterSpacing: 1 },
   switchContainer: { marginTop: 40, alignItems: 'center' },
-  switchInfoText: { color: '#aaa', fontSize: 15, marginBottom: 12 },
-  switchScreenButton: { backgroundColor: 'transparent', padding: 15, borderRadius: 8, borderWidth: 1.5, borderColor: '#E53935', width: '100%', alignItems: 'center' },
-  switchScreenButtonText: { color: '#E53935', fontSize: 16, fontWeight: 'bold', letterSpacing: 1 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)', justifyContent: 'center', alignItems: 'center' },
-  modalContainer: { width: '85%', backgroundColor: '#1E1E1E', borderRadius: 12, padding: 25, alignItems: 'center', borderWidth: 1, borderColor: '#E53935', elevation: 10 },
-  modalTitle: { color: '#E53935', fontSize: 22, fontWeight: '900', marginBottom: 15, letterSpacing: 1 },
-  modalMessage: { color: '#FFF', fontSize: 16, textAlign: 'center', marginBottom: 25, lineHeight: 22, opacity: 0.9 },
-  modalButton: { backgroundColor: '#E53935', paddingVertical: 12, paddingHorizontal: 40, borderRadius: 8, width: '100%', alignItems: 'center' },
-  modalButtonText: { color: '#FFF', fontSize: 16, fontWeight: 'bold', letterSpacing: 1 }
+  switchInfoText: { color: colors.muted, fontSize: 15, marginBottom: 12 },
+  switchScreenButton: { backgroundColor: 'transparent', padding: 15, borderRadius: 8, borderWidth: 1.5, borderColor: colors.red, width: '100%', alignItems: 'center' },
+  switchScreenButtonText: { color: colors.red, fontSize: 16, fontWeight: 'bold', letterSpacing: 1 },
 });

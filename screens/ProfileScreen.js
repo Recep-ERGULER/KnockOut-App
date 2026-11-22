@@ -1,10 +1,11 @@
 // screens/ProfileScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAccount } from '../components/AccountProvider';
+import { useDialog } from '../components/DialogProvider';
 import { saveProfile } from '../services/localStore';
 import { confirmPrivacy } from '../services/sync';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LineChart } from 'react-native-gifted-charts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth } from '../firebaseConfig';
@@ -28,6 +29,7 @@ export default function ProfileScreen({ navigation }) {
   const styles = getStyles(colors);
 
   const { account, retrySync } = useAccount();
+  const alert = useDialog();
   const userData = account?.profile || {};
   const loading = !account;
   const isPublic = userData.isPublic === true;
@@ -66,7 +68,7 @@ export default function ProfileScreen({ navigation }) {
     } catch (error) {
       console.error("Gizlilik güncellenirken hata oluştu:", error);
       const permissionDenied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
-      Alert.alert('Değişiklik kaydedilemedi', permissionDenied
+      alert('Değişiklik kaydedilemedi', permissionDenied
         ? 'Sunucu bu değişikliğe izin vermedi. Firebase erişim kuralları kontrol edilmeli. Gizlilik ayarın değişmedi.'
         : 'Gizlilik ayarın değişmedi. İnternet bağlantını kontrol edip tekrar dene.');
     }
@@ -75,10 +77,10 @@ export default function ProfileScreen({ navigation }) {
 
   const handleSaveProfile = async () => {
   if (!editName.trim() || editName.trim().length > 100) {
-    Alert.alert('Adını kontrol et', 'Adın 1–100 karakter olmalı.'); return;
+    alert('Adını kontrol et', 'Adın 1–100 karakter olmalı.'); return;
   }
   if (editHeight.trim() && (!/^\d{2,3}$/.test(editHeight.trim()) || Number(editHeight) < 50 || Number(editHeight) > 250)) {
-    Alert.alert('Boyunu kontrol et', 'Boyunu 50–250 cm arasında gir veya alanı boş bırak.'); return;
+    alert('Boyunu kontrol et', 'Boyunu 50–250 cm arasında gir veya alanı boş bırak.'); return;
   }
   if (!isValidWeight(editWeight)) {
     setWeightError(WEIGHT_HINT);
@@ -106,7 +108,7 @@ export default function ProfileScreen({ navigation }) {
     }
   } catch (error) {
     console.error('Güncelleme hatası:', error);
-    Alert.alert('Kaydedilemedi', 'Değişiklikler kaydedilemedi. Tekrar dene.');
+    alert('Kaydedilemedi', 'Değişiklikler kaydedilemedi. Tekrar dene.');
   }
   setSaving(false);
 };
@@ -137,7 +139,7 @@ export default function ProfileScreen({ navigation }) {
     }
   } catch (error) {
     console.error('PR Güncelleme hatası:', error);
-    Alert.alert('Kaydedilemedi', 'Rekor kaydedilemedi. Tekrar dene.');
+    alert('Kaydedilemedi', 'Rekor kaydedilemedi. Tekrar dene.');
   }
   setSavingPr(false);
 };
