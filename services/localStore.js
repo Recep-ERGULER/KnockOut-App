@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { readAccount, writeAccount } from './persistence';
+import { readAccount, readDraft, writeAccount, writeDraft } from './persistence';
 import { deriveProfile } from './workoutLogic';
 
 /** @typedef {import('./models').Account} Account */
@@ -29,11 +29,30 @@ function normalize(value) {
   for (const key of ['workouts', 'programs', 'pending']) if (!Array.isArray(state[key])) state[key] = [];
   return state;
 }
+/** @type {Map<string, string | null>} */
+const lastDraftKey = new Map();
+/**
+ * undefined: no draft row yet (older versions kept it inside the account payload);
+ * null: explicitly no draft.
+ * @param {string} uid @returns {Promise<Draft | null | undefined>}
+ */
+async function loadDraft(uid) {
+  const raw = await readDraft(uid);
+  return raw === null ? undefined : JSON.parse(raw);
+}
+/** @param {string} uid @param {Draft | null} draft */
+async function storeDraft(uid, draft) {
+  await writeDraft(uid, JSON.stringify(draft ?? null));
+  lastDraftKey.set(uid, draft?.id ?? null);
+}
 /** @param {string} uid @returns {Promise<Account>} */
 async function read(uid) {
   if (!uid) throw new Error('Oturum bulunamadı.');
-  const raw = await readAccount(uid);
-  return raw ? normalize(JSON.parse(raw)) : empty();
+  const [raw, draft] = await Promise.all([readAccount(uid), loadDraft(uid)]);
+  const state = raw ? normalize(JSON.parse(raw)) : empty();
+  // Older versions kept the draft inside the account payload; use it until a newer draft exists.
+  state.draft = draft === undefined ? state.draft ?? null : draft;
+  return state;
 }
 /** @param {string} uid @returns {Promise<Account>} */
 export async function getAccount(uid) { await queue; return read(uid); }
@@ -41,8 +60,12 @@ export async function getAccount(uid) { await queue; return read(uid); }
 export function updateAccount(uid, mutate) {
   const operation = queue.then(async () => {
     const state = await read(uid);
+    const before = state.draft;
     mutate(state);
-    await writeAccount(uid, JSON.stringify(state));
+    // Account first: if the app dies before the draft write, the saved workout keeps its
+    // stable id, so finishing the leftover draft again cannot create a duplicate.
+    await writeAccount(uid, JSON.stringify({ ...state, draft: null }));
+    if (state.draft !== before) await storeDraft(uid, state.draft);
     listeners.forEach(listener => listener());
     return state;
   });
@@ -92,8 +115,21 @@ export async function importLegacyHistory(uid) {
     markPending(state, 'profile', 'profile');
   });
 }
-/** @param {string} uid @param {Draft | null} draft */
-export function saveDraft(uid, draft) { return updateAccount(uid, state => { state.draft = draft; }); }
+/**
+ * Saves the in-progress workout without touching the account payload. Screens are told
+ * about it only when a draft starts, ends or switches workouts, not on every checkpoint.
+ * @param {string} uid @param {Draft | null} draft
+ */
+export function saveDraft(uid, draft) {
+  const operation = queue.then(async () => {
+    if (!uid) throw new Error('Oturum bulunamadı.');
+    const previous = lastDraftKey.has(uid) ? lastDraftKey.get(uid) : (await read(uid)).draft?.id ?? null;
+    await storeDraft(uid, draft);
+    if ((draft?.id ?? null) !== previous) listeners.forEach(listener => listener());
+  });
+  queue = operation.catch(() => {});
+  return operation;
+}
 /** @param {string} uid @param {Workout} workout */
 export function saveWorkout(uid, workout) {
   return updateAccount(uid, state => {

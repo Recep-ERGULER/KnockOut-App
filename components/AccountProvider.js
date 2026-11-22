@@ -37,17 +37,21 @@ export function AccountProvider({ children }) {
   const retrySync = useCallback(async () => {
     if (!uid) return false;
     setSyncing(true);
+    // No `finally`: React Compiler skips functions that use it, and this provider
+    // re-renders every screen that reads the account.
+    let ok = false;
     try {
       await syncAccount(uid);
-      if (auth.currentUser?.uid === uid) setSyncError('');
-      return true;
+      ok = true;
     } catch (error) {
       if (auth.currentUser?.uid === uid) {
         const code = /** @type {{ code?: string }} */ (error).code;
         setSyncError(code === 'permission-denied' ? 'Bulut erişimi reddedildi. Verilerin bu cihazda kayıtlı.' : 'Buluta aktarım bekliyor. Verilerin bu cihazda kayıtlı.');
       }
-      return false;
-    } finally { setSyncing(false); }
+    }
+    setSyncing(false);
+    if (ok && auth.currentUser?.uid === uid) setSyncError('');
+    return ok;
   }, [uid]);
   useEffect(() => {
     let alive = true;

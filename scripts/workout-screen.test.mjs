@@ -40,6 +40,8 @@ function screen(initialDraft = null, program = defaultProgram) {
     react: React,
     'react-native': { ...native, BackHandler: { addEventListener: (_, callback) => { hardwareBack = callback; return { remove() {} }; } }, Platform: { OS: 'android' }, StyleSheet: { create: value => value } },
     'expo-router': { useFocusEffect: callback => callback() },
+    'react-native-reanimated': { default: { View: 'View' }, __esModule: true, Easing: { out: f => f, quad: t => t }, ReduceMotion: { System: 'system' },
+      useSharedValue: value => ({ get: () => value, set() {} }), useAnimatedStyle: fn => fn(), withTiming: value => value },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '@expo/vector-icons': { MaterialCommunityIcons: 'Icon' },
     '../components/AccountProvider': { useAccount: () => ({ retrySync: async () => {} }) },

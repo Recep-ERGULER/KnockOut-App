@@ -1,7 +1,7 @@
 // screens/LeaderboardScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { collection, FieldPath, onSnapshot, limit, orderBy, query, where } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,8 +30,16 @@ export default function LeaderboardScreen({ navigation }) {
   const themeSilver = isDarkMode ? '#C0C0C0' : '#757575';
   const themeBronze = isDarkMode ? '#CD7F32' : '#A0522D';
 
+  // Animate the list once per selected exercise. The cached list and the live server
+  // list arrive one after another; replaying the entrance for each looked like a flicker.
+  const animatedFor = useRef('');
   useEffect(() => {
     if (!loading && leaderboardData.length > 0) {
+      if (animatedFor.current === selectedExercise) {
+        animatedValues.forEach(val => val.setValue(1));
+        return;
+      }
+      animatedFor.current = selectedExercise;
       animatedValues.forEach(val => val.setValue(0));
       
       const animations = leaderboardData.map((_, index) => {
@@ -48,7 +56,7 @@ export default function LeaderboardScreen({ navigation }) {
 
       Animated.stagger(120, animations).start();
     }
-  }, [loading, leaderboardData, animatedValues]);
+  }, [loading, leaderboardData, animatedValues, selectedExercise]);
 
   const fetchLeaderboard = () => { setLoading(true); setLoadError(''); setRetryVersion(value=>value+1); };
   useEffect(() => {

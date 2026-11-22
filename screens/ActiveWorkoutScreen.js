@@ -3,6 +3,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAccount } from '../components/AccountProvider';
@@ -70,6 +71,19 @@ export default function ActiveWorkoutScreen(props) {
   return <ActiveSession key={initialDraft?.id || category.id} {...props} uid={user.uid} category={category} initialDraft={initialDraft} />;
 }
 
+/**
+ * Duraklatınca içeriği yumuşakça soldurur. Opaklık UI iş parçacığında canlandırılır;
+ * JS meşgul olsa bile geçiş takılmaz. Sistemde hareket azaltma açıksa anında değişir.
+ */
+function Dimmable({ dimmed, style, children }) {
+  const opacity = useSharedValue(dimmed ? 0.25 : 1);
+  useEffect(() => {
+    opacity.set(withTiming(dimmed ? 0.25 : 1, { duration: 160, easing: Easing.out(Easing.quad), reduceMotion: ReduceMotion.System }));
+  }, [dimmed, opacity]);
+  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
+
 /** Hareket ve set değişince gösterilecek varsayılan tekrar/ağırlık. */
 function defaultInputs(exercise, sets) {
   const last = [...sets].reverse().find(set => set.name === exercise.name && set.type === 'strength');
@@ -121,17 +135,17 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     if (savingLock.current) return;
     savingLock.current = true;
     setExiting(true);
+    // try/catch without `finally` keeps this component optimizable by React Compiler.
+    let ok = false;
     try {
-      if (!uid) throw new Error('Oturum bulunamadı.');
       await saveDraft(uid, snapshot.current);
-      saved.current = true;
-      navigation.goBack();
+      ok = true;
     } catch {
       setExitError('İlerleme kaydedilemedi. Çıkmak için tekrar dene.');
-    } finally {
-      savingLock.current = false;
-      setExiting(false);
     }
+    savingLock.current = false;
+    setExiting(false);
+    if (ok) { saved.current = true; navigation.goBack(); }
   };
   const exitDialog = (
     <Modal visible={exitVisible} transparent animationType="fade" onRequestClose={() => { if (!exiting) setExitVisible(false); }}>
@@ -160,10 +174,15 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     sets, weights,
     };
   }, [sessionId, category, currentIndex, currentSet, isFinished, mode, timeLeft, exerciseTime, globalTime, sets, weights]);
+  // Save after meaningful steps, a moment later: the whole-account write must not land in
+  // the same frame as a button's press animation. Pause/resume alone needs no write.
   useEffect(() => {
     if (!uid || saved.current || savingLock.current) return;
-    void saveDraft(uid, snapshot.current).catch(() => setWeightError('İlerleme kaydedilemedi. Tekrar dene.'));
-  }, [uid, currentIndex, currentSet, mode, isFinished, isPaused, weights, sets]);
+    const timer = setTimeout(() => {
+      if (!saved.current && !savingLock.current) void saveDraft(uid, snapshot.current).catch(() => setWeightError('İlerleme kaydedilemedi. Tekrar dene.'));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [uid, currentIndex, currentSet, mode, isFinished, weights, sets]);
   useEffect(() => {
     const checkpoint = () => {
       if (uid && !saved.current && !savingLock.current) void saveDraft(uid, snapshot.current).catch(() => setWeightError('İlerleme kaydedilemedi. Tekrar dene.'));
@@ -201,6 +220,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     setSetError('');
     setSetInputs(defaultInputs(exercises[index], recorded));
   };
+  const nextExercise = exercises[currentIndex + 1];
 
   useEffect(() => {
     if (isFinished || isPaused || mode === 'exercise') return;
@@ -214,13 +234,11 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
         setIsFinished(true);
       } else {
         setCurrentIndex(value => value + 1); setCurrentSet(1); setMode('prepare'); setTimeLeft(5);
-        prepareInputs(currentIndex + 1, sets);
+        setSetError(''); setSetInputs(defaultInputs(nextExercise, sets));
       }
     }, timeLeft > 0 ? 1000 : 0);
     return () => clearTimeout(timer);
-    // prepareInputs reads the latest render's values; the timer only re-arms on phase changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, timeLeft, isFinished, isPaused, currentSet, totalSets, isLastExercise]);
+  }, [mode, timeLeft, isFinished, isPaused, currentSet, totalSets, isLastExercise, nextExercise, sets]);
 
   useEffect(() => {
     let interval = null;
@@ -321,30 +339,35 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     }
     savingLock.current = true;
     setSaving(true);
+    let ok = false;
     try {
       await saveWorkout(uid, {
         id: sessionId, date: new Date().toISOString(), categoryId: category.id,
         categoryTitle: category.title, duration: globalTime, weights: finalWeights, sets,
       });
+      ok = true;
+    } catch {
+      setWeightError('Antrenman kaydedilemedi. Tekrar dene.');
+    }
+    savingLock.current = false;
+    setSaving(false);
+    if (ok) {
       saved.current = true;
       void retrySync();
       navigation.reset({ routes: [{ name: 'Home' }] });
-    } catch {
-      setWeightError('Antrenman kaydedilemedi. Tekrar dene.');
-    } finally {
-      savingLock.current = false;
-      setSaving(false);
     }
   };
 
   const renderPauseButton = () => (
     <Pressable 
       accessibilityRole="button"
-      onPress={() => setIsPaused(!isPaused)} 
+      accessibilityState={{ selected: isPaused }}
+      hitSlop={8}
+      onPress={() => setIsPaused(value => !value)} 
       style={({ pressed }) => [
         styles.pauseBtn, 
         isPaused && styles.pauseBtnActive,
-        pressed && { opacity: 0.8, transform: [{ scale: 0.95 }] }
+        pressed && { opacity: 0.85 }
       ]}
     >
       <MaterialCommunityIcons name={isPaused ? "play" : "pause"} size={22} color={isPaused ? '#FFF' : colors.red} />
@@ -438,30 +461,30 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {mode === 'prepare' ? (
           <View style={styles.timerContainer}>
-            <View style={[styles.fadeGroup, isPaused && styles.dimmed]}>
+            <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <MaterialCommunityIcons name="lightning-bolt" size={64} color={colors.red} />
               <Text style={styles.timerTitle}>{isPaused ? 'DURAKLATILDI' : 'HAZIR OL!'}</Text>
               <Text style={styles.timerClock}>{timeLeft}</Text>
-            </View>
+            </Dimmable>
             <View style={styles.pauseWrapper}>
               {renderPauseButton()}
             </View>
           </View>
         ) : mode === 'exercise' ? (
           <View style={styles.exerciseView}>
-            <View style={[styles.fadeGroup, isPaused && styles.dimmed]}>
+            <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <Text style={styles.exerciseName}>{currentExercise.name}</Text>
               <View style={styles.activeTimerRow}>
                 <MaterialCommunityIcons name="timer-outline" size={36} color={colors.red} />
                 <Text style={styles.activeTimerClock}>{formatTime(exerciseTime)}</Text>
               </View>
-            </View>
+            </Dimmable>
             
             <View style={styles.pauseWrapper}>
               {renderPauseButton()}
             </View>
 
-            <View style={[styles.fadeGroup, isPaused && styles.dimmed]}>
+            <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <View style={styles.setTracker}>
                 <Text style={styles.setTrackerText}>SET {currentSet} / {totalSets}</Text>
               </View>
@@ -473,7 +496,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
                 </View>
               </View>
               <Text style={styles.description}>{currentExercise.description}</Text>
-            </View>
+            </Dimmable>
             {!timed && <View style={styles.setInputs}>
               <View style={styles.setInputGroup}>
                 <Text style={styles.setInputLabel}>Gerçekleşen tekrar</Text>
@@ -490,11 +513,11 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
           </View>
         ) : (
           <View style={styles.timerContainer}>
-            <View style={[styles.fadeGroup, isPaused && styles.dimmed]}>
+            <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <MaterialCommunityIcons name="timer-outline" size={64} color={colors.red} />
               <Text style={styles.timerTitle}>{isPaused ? 'DURAKLATILDI' : 'DİNLENME'}</Text>
               <Text style={styles.timerClock}>{formatTime(timeLeft)}</Text>
-            </View>
+            </Dimmable>
             <View style={styles.pauseWrapper}>
               {renderPauseButton()}
             </View>
@@ -542,7 +565,6 @@ const getStyles = (colors) => StyleSheet.create({
   setInput: { minWidth: 96, minHeight: 48, textAlign: 'center', fontSize: 22, fontWeight: 'bold', color: colors.text, backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.sm },
   setError: { color: colors.red, textAlign: 'center', marginTop: spacing.sm },
   fadeGroup: { alignItems: 'center', gap: spacing.sm },
-  dimmed: { opacity: 0.25 },
   pauseWrapper: { marginVertical: spacing.lg, zIndex: 10 },
 
   exerciseView: { alignItems: 'center' },
@@ -551,7 +573,7 @@ const getStyles = (colors) => StyleSheet.create({
   activeTimerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.sm },
   activeTimerClock: { ...typography.display, fontSize: 64, color: colors.text, fontVariant: ['tabular-nums'] },
 
-  pauseBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.surfaceRaised, paddingHorizontal: 20, paddingVertical: 10, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.redDark },
+  pauseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minWidth: 150, minHeight: 44, gap: 6, backgroundColor: colors.surfaceRaised, paddingHorizontal: 20, paddingVertical: 10, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.redDark },
   pauseBtnActive: { backgroundColor: colors.red, borderColor: colors.red },
   pauseBtnText: { color: colors.red, fontSize: 15, fontWeight: 'bold', letterSpacing: 1 },
 

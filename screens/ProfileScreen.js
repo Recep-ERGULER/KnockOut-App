@@ -69,9 +69,8 @@ export default function ProfileScreen({ navigation }) {
       Alert.alert('Değişiklik kaydedilemedi', permissionDenied
         ? 'Sunucu bu değişikliğe izin vermedi. Firebase erişim kuralları kontrol edilmeli. Gizlilik ayarın değişmedi.'
         : 'Gizlilik ayarın değişmedi. İnternet bağlantını kontrol edip tekrar dene.');
-    } finally {
-      setSavingPrivacy(false);
     }
+    setSavingPrivacy(false);
   };
 
   const handleSaveProfile = async () => {
@@ -108,9 +107,8 @@ export default function ProfileScreen({ navigation }) {
   } catch (error) {
     console.error('Güncelleme hatası:', error);
     Alert.alert('Kaydedilemedi', 'Değişiklikler kaydedilemedi. Tekrar dene.');
-  } finally {
-    setSaving(false);
   }
+  setSaving(false);
 };
   const handleSavePr = async () => {
   if (!isValidWeight(editPrWeight, { required: true })) {
@@ -140,9 +138,8 @@ export default function ProfileScreen({ navigation }) {
   } catch (error) {
     console.error('PR Güncelleme hatası:', error);
     Alert.alert('Kaydedilemedi', 'Rekor kaydedilemedi. Tekrar dene.');
-  } finally {
-    setSavingPr(false);
   }
+  setSavingPr(false);
 };
 
   const openPrEditModal = (exercise, weight) => {

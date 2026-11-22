@@ -85,7 +85,8 @@ export default function CreateWorkoutScreen({ navigation }) {
 
     saveLock.current = true;
     setSaving(true);
-    try {
+    // Body in its own function, cleanup after try/catch: React Compiler skips `finally`.
+    const persist = async () => {
       const currentUser = auth.currentUser;
       if (!currentUser) {
         showNotice('Oturum bulunamadı', 'Programını kaydetmek için hesabına yeniden giriş yapmalısın.', 'error');
@@ -140,13 +141,15 @@ export default function CreateWorkoutScreen({ navigation }) {
       await saveProgram(currentUser.uid, newWorkout);
       
 showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selectedExercises.length} hareketten oluşan programın seni bekliyor.`, 'success');
+    };
+    try {
+      await persist();
     } catch (error) {
       console.error('Kaydetme hatası:', error);
       showNotice('Kaydedemedik', 'Programın bu kez kaydedilemedi. Girdiğin bilgiler burada; tekrar deneyebilirsin.', 'error');
-    } finally {
-      saveLock.current = false;
-      setSaving(false);
     }
+    saveLock.current = false;
+    setSaving(false);
   };
 
   return (

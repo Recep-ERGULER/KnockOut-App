@@ -38,8 +38,8 @@ export default function WorkoutDetailScreen({ route, navigation }) {
         text: 'Sil', 
         style: 'destructive',
         onPress: async () => {
+          if (!user) { Alert.alert('Oturum bulunamadı', 'Tekrar giriş yap.'); return; }
           try {
-            if (!user) throw new Error('Oturum bulunamadı.');
             await saveProgram(user.uid, { ...category, deleted: true });
             navigation.goBack();
           } catch (error) {

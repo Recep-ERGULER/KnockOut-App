@@ -57,7 +57,8 @@ export default function LoginScreen({ navigation }) {
       }
 
       showCustomAlert("İşlem Başarısız", errorMessage);
-    } finally { authLock.current = false; setBusy(false); }
+    }
+    authLock.current = false; setBusy(false);
   };
 
   // YENİ EKLENEN: ŞİFRE SIFIRLAMA FONKSİYONU

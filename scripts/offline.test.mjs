@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 const root = path.resolve(import.meta.dirname, '..');
 const plain = value => JSON.parse(JSON.stringify(value));
 function fixture() {
-  const disk = new Map(), legacy = new Map(), cloud = new Map(), modules = new Map();
+  const disk = new Map(), drafts = new Map(), legacy = new Map(), cloud = new Map(), modules = new Map();
   const auth = { currentUser: { uid: 'alice' } };
   const control = { failWrite: false, failDisk: false, afterWrite: null };
   const snapshot = key => ({ id: key.split('/').at(-1), exists: () => cloud.has(key), data: () => cloud.has(key) ? plain(cloud.get(key)) : undefined });
@@ -40,6 +40,8 @@ function fixture() {
     [path.join(root, 'firebaseConfig')]: { auth, db: {} },
     [path.join(root, 'services/persistence')]: {
       readAccount: async uid => disk.get(uid) ?? null,
+      readDraft: async uid => drafts.get(uid) ?? null,
+      writeDraft: async (uid, data) => { if (control.failDisk) throw Error('disk full'); drafts.set(uid, data); },
       writeAccount: async (uid, data) => { if (control.failDisk) throw Error('disk full'); disk.set(uid, data); },
     },
   };
@@ -54,7 +56,7 @@ function fixture() {
     vm.runInNewContext(code, { module, exports: module.exports, require: id => load(id, path.dirname(filename)), console, Date, Math, Promise, Set, Map }, { filename });
     return module.exports;
   }
-  return { store: load('./services/localStore'), logic: load('./services/workoutLogic'), sync: load('./services/sync'), utils: load('./utils/leaderboard'), disk, legacy, cloud, auth, control };
+  return { store: load('./services/localStore'), logic: load('./services/workoutLogic'), sync: load('./services/sync'), utils: load('./utils/leaderboard'), disk, drafts, legacy, cloud, auth, control };
 }
 const workout = id => ({ id, date: '2026-10-31T12:00:00Z', categoryId: 'custom', categoryTitle: 'Test', duration: 60, weights: { Squat: 100 }, sets: [{ exerciseId: 'squat', name: 'Squat', set: 1, reps: 5, weight: 100, seconds: 0, type: 'strength' }] });
 
@@ -200,4 +202,25 @@ test('runnable program check rejects malformed programs', () => {
   for (const bad of [null, { id: 'x', title: 'X', exercises: [] }, { id: 'x', title: 'X', exercises: [{ name: 'A', reps: '5', rest: '60 sn' }] }, { title: 'X', exercises: [{ name: 'A', sets: 1, reps: '5', rest: '1' }] }])
     assert.equal(logic.runnableProgram(bad), false);
   assert.equal(logic.seconds('0 sn'), 0);
+});
+
+test('draft checkpoints skip the account payload and notify only when the session changes', async () => {
+  const f = fixture(); await f.store.saveWorkout('alice', workout('one'));
+  const payload = f.disk.get('alice'); let notified = 0;
+  const stop = f.store.subscribeLocal(() => { notified++; });
+  const draft = { id: 'd1', program: { id: 'p', title: 'P', exercises: [] }, sets: [] };
+  await f.store.saveDraft('alice', draft); await f.store.saveDraft('alice', { ...draft, index: 1 });
+  assert.equal(f.disk.get('alice'), payload); assert.equal(notified, 1);
+  assert.equal((await f.store.getAccount('alice')).draft.index, 1);
+  await f.store.saveWorkout('alice', { ...workout('d1') });
+  assert.equal((await f.store.getAccount('alice')).draft, null);
+  assert.equal(JSON.parse(f.disk.get('alice')).draft, null);
+  stop();
+});
+test('a draft stored by an older version inside the account is still resumable, then replaced', async () => {
+  const f = fixture();
+  f.disk.set('alice', JSON.stringify({ schema: 1, profile: {}, workouts: [], programs: [], pending: [], draft: { id: 'old' } }));
+  assert.equal((await f.store.getAccount('alice')).draft.id, 'old');
+  await f.store.saveDraft('alice', null);
+  assert.equal((await f.store.getAccount('alice')).draft, null);
 });
