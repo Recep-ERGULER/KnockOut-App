@@ -3,30 +3,18 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useAccount } from '../components/AccountProvider';
-import { useEffect } from 'react';
-import Animated, { Easing, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import ThemeToggle from '../components/ThemeToggle';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { darkColors, lightColors, radius, spacing, typography } from '../theme/theme';
+import { radius, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
 // Çıkış yapmak için Firebase araçları
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebaseConfig';
 
-const AnimatedSafeAreaView = Animated.createAnimatedComponent(SafeAreaView);
 
 export default function SettingsScreen({ navigation }) {
   const { isDarkMode, setIsDarkMode, colors } = useTheme(); 
-  const appearance = useSharedValue(isDarkMode ? 1 : 0);
-  useEffect(() => {
-    appearance.set(withTiming(isDarkMode ? 1 : 0, {
-      duration: 100, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System,
-    }));
-  }, [isDarkMode, appearance]);
-  const backgroundStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(appearance.get(), [0, 1], [lightColors.background, darkColors.background]),
-  }));
   
   const styles = getStyles(colors);
   const { account, syncing, syncError, localError, retrySync } = useAccount();
@@ -55,7 +43,7 @@ export default function SettingsScreen({ navigation }) {
     ]);
   };
   return (
-    <AnimatedSafeAreaView style={[styles.container, backgroundStyle]} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>Ayarlar</Text>
       </View>
@@ -117,7 +105,7 @@ export default function SettingsScreen({ navigation }) {
       </TouchableOpacity>
       
       <Text style={styles.versionInfo}>Boks S&C v{version}</Text>
-    </AnimatedSafeAreaView>
+    </SafeAreaView>
   );
 }
 

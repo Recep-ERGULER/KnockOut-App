@@ -44,6 +44,7 @@ function screen(initialDraft = null, program = defaultProgram) {
       useSharedValue: value => ({ get: () => value, set() {} }), useAnimatedStyle: fn => fn(), withTiming: value => value },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '@expo/vector-icons': { MaterialCommunityIcons: 'Icon' },
+    '../components/motion': { revealIn: undefined, revealOut: undefined, listLayout: undefined },
     '../components/AccountProvider': { useAccount: () => ({ retrySync: async () => {} }) },
     '../services/localStore': { makeId: () => 'stable-id', saveWorkout: async (uid, value) => saved.push(value), saveDraft: async (uid, value) => { if (failDraft) throw Error('disk'); drafts.push(value); } },
     '../services/workoutLogic': { ...workoutLogic, remaining: () => 5, elapsed: () => 0 },

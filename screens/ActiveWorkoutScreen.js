@@ -7,6 +7,7 @@ import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withT
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAccount } from '../components/AccountProvider';
+import { revealIn } from '../components/motion';
 import { getCategoryById, getExerciseUsesWeight } from '../data/workouts';
 import { getAccount, makeId, saveDraft, saveWorkout } from '../services/localStore';
 import { elapsed, remaining, roundSeconds, runnableProgram, seconds, targetReps } from '../services/workoutLogic';
@@ -383,7 +384,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
         {exitDialog}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={styles.finishedScroll} showsVerticalScrollIndicator={false}>
-            <View style={styles.finishedHeader}>
+            <Animated.View style={styles.finishedHeader} entering={revealIn}>
               <View style={styles.trophyWrap}>
                 <MaterialCommunityIcons name="trophy-award" size={60} color={colors.red} />
               </View>
@@ -402,7 +403,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
                   <Text style={styles.statValue}>{exercises.length}</Text>
                 </View>
               </View>
-            </View>
+            </Animated.View>
 
             {/* YENİ: GÜNÜN REKORLARI (1RM FORMU) */}
             <View style={styles.recordsSection}>
@@ -460,7 +461,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {mode === 'prepare' ? (
-          <View style={styles.timerContainer}>
+          <Animated.View key={`prepare-${currentIndex}`} style={styles.timerContainer} entering={revealIn}>
             <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <MaterialCommunityIcons name="lightning-bolt" size={64} color={colors.red} />
               <Text style={styles.timerTitle}>{isPaused ? 'DURAKLATILDI' : 'HAZIR OL!'}</Text>
@@ -469,9 +470,9 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
             <View style={styles.pauseWrapper}>
               {renderPauseButton()}
             </View>
-          </View>
+          </Animated.View>
         ) : mode === 'exercise' ? (
-          <View style={styles.exerciseView}>
+          <Animated.View key={`exercise-${currentIndex}-${currentSet}`} style={styles.exerciseView} entering={revealIn}>
             <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <Text style={styles.exerciseName}>{currentExercise.name}</Text>
               <View style={styles.activeTimerRow}>
@@ -510,9 +511,9 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
               </View>}
             </View>}
             {!!setError && <Text accessibilityLiveRegion="polite" style={styles.setError}>{setError}</Text>}
-          </View>
+          </Animated.View>
         ) : (
-          <View style={styles.timerContainer}>
+          <Animated.View key={`rest-${currentIndex}-${currentSet}`} style={styles.timerContainer} entering={revealIn}>
             <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <MaterialCommunityIcons name="timer-outline" size={64} color={colors.red} />
               <Text style={styles.timerTitle}>{isPaused ? 'DURAKLATILDI' : 'DİNLENME'}</Text>
@@ -521,7 +522,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
             <View style={styles.pauseWrapper}>
               {renderPauseButton()}
             </View>
-          </View>
+          </Animated.View>
         )}
       </ScrollView>
 

@@ -1,22 +1,23 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 /** @param {{ value: boolean, onChange: (value: boolean) => void }} props */
 export default function ThemeToggle({ value, onChange }) {
   const progress = useSharedValue(value ? 1 : 0);
-  useEffect(() => {
-    progress.set(withTiming(value ? 1 : 0, {
-      duration: 100, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System,
+  const animateTo = useCallback(next => {
+    progress.set(withTiming(next ? 1 : 0, {
+      duration: 180, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System,
     }));
-  }, [value, progress]);
+  }, [progress]);
+  useEffect(() => { animateTo(value); }, [value, animateTo]);
   const track = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(progress.get(), [0, 1], ['#E5E5EA', '#7A1620']),
   }));
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: progress.get() * 32 }] }));
   return <Pressable accessibilityRole="switch" accessibilityLabel="Karanlık tema"
-    accessibilityState={{ checked: value }} onPress={() => onChange(!value)}
+    accessibilityState={{ checked: value }} onPress={() => { animateTo(!value); onChange(!value); }}
     style={({ pressed }) => [styles.touch, pressed && { opacity: 0.85 }]}>
     <Animated.View style={[styles.track, track]}>
       <View style={styles.icons} pointerEvents="none">

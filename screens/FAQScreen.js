@@ -1,7 +1,9 @@
 // screens/FAQScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { listLayout, revealIn, revealOut } from '../components/motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { radius, shadows, spacing, typography } from '../theme/theme';
@@ -81,7 +83,6 @@ export default function FAQScreen({ navigation }) {
   const [expandedIndex, setExpandedIndex] = useState(null);
 
   const toggleExpand = (index) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedIndex(expandedIndex === index ? null : index);
   };
 
@@ -107,9 +108,11 @@ export default function FAQScreen({ navigation }) {
         {faqData.map((item, index) => {
           const isExpanded = expandedIndex === index;
           return (
-            <View key={index} style={styles.faqCard}>
+            <Animated.View key={index} style={styles.faqCard} layout={listLayout}>
               <Pressable 
                 onPress={() => toggleExpand(index)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isExpanded }}
                 style={({ pressed }) => [
                   styles.questionRow,
                   isExpanded && styles.questionRowActive,
@@ -127,11 +130,11 @@ export default function FAQScreen({ navigation }) {
               </Pressable>
               
               {isExpanded ? (
-                <View style={styles.answerBox}>
+                <Animated.View style={styles.answerBox} entering={revealIn} exiting={revealOut}>
                   <Text style={styles.answerText}>{item.answer}</Text>
-                </View>
+                </Animated.View>
               ) : null}
-            </View>
+            </Animated.View>
           );
         })}
       </ScrollView>

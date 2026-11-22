@@ -5,6 +5,8 @@ import { roundSeconds, seconds, validProgram } from '../services/workoutLogic';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated from 'react-native-reanimated';
+import { listLayout, revealIn, revealOut } from '../components/motion';
 import { getWorkoutCategories } from '../data/workouts';
 import { auth } from '../firebaseConfig';
 import { spacing, typography } from '../theme/theme';
@@ -198,7 +200,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
               
               <View style={styles.exercisesContainer}>
                 {selectedExercises.map((exercise, index) => (
-                  <View key={exercise.id} style={styles.exerciseCard}>
+                  <Animated.View key={exercise.id} style={styles.exerciseCard} entering={revealIn} exiting={revealOut} layout={listLayout}>
                     
                     <View style={styles.exerciseHeader}>
                       <Text style={styles.exerciseNameText} numberOfLines={1}>{index + 1}. {exercise.name}</Text>
@@ -248,7 +250,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
                       </View>
                     </View>
 
-                  </View>
+                  </Animated.View>
                 ))}
               </View>
             </View>
@@ -260,7 +262,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
           {workoutCategories.map((category) => {
             const isExpanded = expandedCategory === category.id;
             return (
-              <View key={category.id} style={styles.accordionContainer}>
+              <Animated.View key={category.id} style={styles.accordionContainer} layout={listLayout}>
                 <Pressable 
                   style={[styles.accordionHeader, isExpanded && styles.accordionHeaderActive]} 
                   onPress={() => toggleCategory(category.id)}
@@ -277,7 +279,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
                 </Pressable>
 
                 {isExpanded && (
-                  <View style={styles.accordionBody}>
+                  <Animated.View style={styles.accordionBody} entering={revealIn} exiting={revealOut}>
                     {category.exercises.map((ex, idx) => (
                       <View key={ex.id} style={[styles.libraryItem, idx === category.exercises.length - 1 && { borderBottomWidth: 0 }]}>
                         <View style={styles.libraryItemLeft}>
@@ -295,9 +297,9 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
                         </Pressable>
                       </View>
                     ))}
-                  </View>
+                  </Animated.View>
                 )}
-              </View>
+              </Animated.View>
             );
           })}
 

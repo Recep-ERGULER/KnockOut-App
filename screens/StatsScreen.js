@@ -4,7 +4,9 @@ import { useAccount } from '../components/AccountProvider';
 import { deleteWorkouts, importLegacyHistory } from '../services/localStore';
 
 import { useState } from 'react';
-import { Alert, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { listLayout, revealIn, revealOut } from '../components/motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { radius, shadows, spacing, typography } from '../theme/theme';
@@ -54,8 +56,6 @@ export default function StatsScreen() {
 
   // YENİ: Kategori çubuğuna basıldığında açıp kapatan fonksiyon
   const toggleCategory = (categoryId) => {
-    // Animasyonu tetikler
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedCategories(prev => ({
       ...prev,
       [categoryId]: !prev[categoryId]
@@ -67,7 +67,7 @@ export default function StatsScreen() {
     const hasRecords = item.weights && Object.keys(item.weights).some(k => item.weights[k] !== '');
 
     return (
-      <View key={item.id} style={styles.recordCard}>
+      <Animated.View key={item.id} style={styles.recordCard} layout={listLayout} exiting={revealOut}>
         <View style={styles.recordHeader}>
           <Text style={styles.recordDate}>{formatDate(item.date)}</Text>
           
@@ -107,7 +107,7 @@ export default function StatsScreen() {
             })}
           </View>
         )}
-      </View>
+      </Animated.View>
     );
   };
 
@@ -156,7 +156,7 @@ export default function StatsScreen() {
             if (categoryHistory.length === 0) return null;
 
             return (
-              <View key={category.id} style={styles.categorySection}>
+              <Animated.View key={category.id} style={styles.categorySection} layout={listLayout} exiting={revealOut}>
                 {/* AÇILIR-KAPANIR KATEGORİ ÇUBUĞU */}
                 <Pressable 
                   onPress={() => toggleCategory(category.id)}
@@ -186,11 +186,11 @@ export default function StatsScreen() {
 
                 {/* İÇERİK: O KATEGORİDEKİ ANTRENMANLAR */}
                 {isExpanded && (
-                  <View style={styles.accordionContent}>
+                  <Animated.View style={styles.accordionContent} entering={revealIn} exiting={revealOut}>
                     {categoryHistory.map(item => renderRecordCard(item, category))}
-                  </View>
+                  </Animated.View>
                 )}
-              </View>
+              </Animated.View>
             );
           })
         )}
