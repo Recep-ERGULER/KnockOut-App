@@ -51,5 +51,6 @@
     "lint": "expo lint .",
     "test": "node --experimental-vm-modules --test scripts/*.test.mjs"
   },
-  "private": true
+  "private": true,
+  "license": "UNLICENSED"
 }

@@ -4,8 +4,6 @@ import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
-import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -143,34 +141,6 @@ test('program validation rejects zero, backwards range, excessive duration and a
   const program = reps => ({ title: 'Box', exercises: [{ name: 'Box', sets: 2, reps, rest: '30 sn' }] });
   for (const reps of ['0', '12-8', '99999', '1000 dk']) assert.equal(logic.validProgram(program(reps)), false, reps);
   for (const reps of ['8-12', '3 dk', '10']) assert.equal(logic.validProgram(program(reps)), true, reps);
-});
-
-test('rollback preview is read-only; apply preserves a rescue copy and unrelated new files', () => {
-  const directory = fs.mkdtempSync(path.join(root, '.expo/restore-test-'));
-  const backup = path.join(directory, '.expo/checkpoints/before-offline-2026-10-31');
-  fs.mkdirSync(path.join(backup, 'files'), { recursive: true });
-  fs.mkdirSync(path.join(directory, 'scripts'));
-  fs.copyFileSync(path.join(root, 'scripts/restore-checkpoint.cjs'), path.join(directory, 'scripts/restore-checkpoint.cjs'));
-  fs.writeFileSync(path.join(backup, 'files/original.txt'), 'before');
-  const sha256 = crypto.createHash('sha256').update('before').digest('hex');
-  fs.writeFileSync(path.join(backup, 'manifest.json'), JSON.stringify({ files: [{ path: 'original.txt', sha256 }] }));
-  fs.writeFileSync(path.join(directory, 'original.txt'), 'after');
-  fs.writeFileSync(path.join(directory, 'added.txt'), 'new');
-  const run = args => spawnSync(process.execPath, ['scripts/restore-checkpoint.cjs', ...args], { cwd: directory, encoding: 'utf8' });
-  assert.equal(run(['--record']).status, 0);
-  fs.writeFileSync(path.join(directory, 'unrelated.txt'), 'keep');
-  assert.equal(run([]).status, 0);
-  assert.equal(fs.readFileSync(path.join(directory, 'original.txt'), 'utf8'), 'after');
-  fs.writeFileSync(path.join(directory, 'original.txt'), 'later edit');
-  assert.equal(run(['--apply']).status, 1);
-  assert.equal(fs.readFileSync(path.join(directory, 'original.txt'), 'utf8'), 'later edit');
-  fs.writeFileSync(path.join(directory, 'original.txt'), 'after');
-  const result = run(['--apply']); assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.readFileSync(path.join(directory, 'original.txt'), 'utf8'), 'before');
-  assert.equal(fs.existsSync(path.join(directory, 'added.txt')), false);
-  assert.equal(fs.readFileSync(path.join(directory, 'unrelated.txt'), 'utf8'), 'keep');
-  const rescue = fs.readdirSync(path.join(directory, '.expo/checkpoints')).find(name => name.startsWith('before-restore-'));
-  assert.equal(fs.readFileSync(path.join(directory, '.expo/checkpoints', rescue, 'original.txt'), 'utf8'), 'after');
 });
 
 test('manual record replaces earlier workouts, later workouts can raise it, zero removes it', async () => {

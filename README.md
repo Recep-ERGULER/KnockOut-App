@@ -31,6 +31,8 @@ npm test       # yerel kayıt, senkronizasyon ve antrenman ekranı testleri
 
 `typescript` paketi yalnızca araç bağımlılığı olarak durur: ESLint'in Expo yapılandırması onu eş bağımlılık olarak ister, testler de JSX'i onunla dönüştürür. Projede `.ts`/`.tsx` dosyası ve `tsconfig.json` yoktur.
 
+GitHub'a her gönderimde ve pull request'te `.github/workflows/ci.yml` aynı iki kontrolü otomatik çalıştırır.
+
 ## Klasörler
 
 - `src/app/` Expo Router ekranları. Her dosya bir rota, `_layout.js` gezinmeyi tanımlar. Rota dosyaları `screens/` içindeki ekranları açar.
@@ -48,3 +50,7 @@ Kayıtlar önce cihaza yazılır (Android/iOS: SQLite, web: AsyncStorage) ve bir
 ## Derleme
 
 EAS ile derlenir: `npx eas-cli@latest build --profile development` (bkz. `eas.json`). `ios/` ve `android/` klasörleri elle düzenlenmez.
+
+## Lisans
+
+Tüm hakları saklıdır. Ayrıntılar için `LICENSE` dosyasına bak.

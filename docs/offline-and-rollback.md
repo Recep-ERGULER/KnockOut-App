@@ -1,4 +1,4 @@
-# Çalışma düzeni ve geri dönüş
+# Çevrimdışı çalışma ve geri dönüş
 
 İlk giriş internet gerektirir. Oturumu bu cihazda açık olan kullanıcı antrenman, geçmiş, profil ve özel program işlemlerini internetsiz yapabilir. Kayıt önce cihazda, hesaba ayrılmış alana yazılır; aynı yazmada buluta aktarım kuyruğuna eklenir. Android/iOS SQLite, web AsyncStorage kullanır. Çıkış geçmişi silmez. İnternet geri gelince aktarım birkaç saniye içinde kendiliğinden başlar (expo-network). Ayrıca uygulama açıkken bekleyen iş varsa düzenli yeniden denenir; ön plana gelmek veya **Şimdi eşitle** seçmek de aktarımı tetikler. Uygulama tamamen kapalıyken aktarım yapılmaz.
 
@@ -14,31 +14,22 @@ Eski kişisel programlar hesap kimlikli anahtardan alınır. Eski ortak geçmiş
 
 Uygulamayı kaldırmadan önce aktarım hatası/bekleyen işlem olmadığını kontrol et. Taslaklar ve aktarılmamış kayıtlar yalnızca cihazdadır.
 
-## Beğenmezsen geri dönme
+## Geri dönme
 
-Git ile geri dönüş (2026-11-22 sonrası önerilen yol): `yedek/inceleme-oncesi-2026-11-22` dalı, düzeltmelerden önceki çalışma ağacının tamamını içerir. Bu dala geçmek için `git switch yedek/inceleme-oncesi-2026-11-22`, ardından `npm ci`.
+Geri dönüş Git dallarıyla yapılır:
 
-Aşağıdaki eski yedek, çevrimdışı çalışmadan önceki duruma döner.
+- `main`: güncel uygulama.
+- `yedek/inceleme-oncesi`: 22 Kasım 2026'daki düzeltmelerden önceki hâl.
 
-Değişikliklerden önceki 85 dosyanın doğrulanmış kopyası `.expo/checkpoints/before-offline-2026-10-31/files` altında. Kaydedilmemiş çalışma dosyalarını da kapsar; `node_modules`, Git geçmişi ve telefon veritabanı dahil değildir. Yerel yapılandırma içerdiğinden yedeği herkese açık paylaşma.
+Eski hâli denemek için:
 
-Proje klasöründe yalnızca kontrol:
-
-```powershell
-node scripts/restore-checkpoint.cjs
-```
-
-Gerçekten dönmek istediğinde geliştirme sunucusunu durdur:
-
-```powershell
-node scripts/restore-checkpoint.cjs --apply
+```bash
+git switch yedek/inceleme-oncesi
 npm ci
 npx expo start --clear
 ```
 
-Araç yedek bütünlüğünü doğrular; bu çalışma sonrasında ayrıca düzenlenmiş dosyaların üzerine yazmayı reddeder. Önce mevcut dosyaları `.expo/checkpoints/before-restore-...` altına yedekler. Ardından eski dosyaları geri koyar; sadece bu çalışmada eklenmiş ve değişmemiş dosyaları kaldırır. Bilinmeyen yeni dosyaları silmez. Bu çalışmada yalnızca önizlemesi yapıldı; geri dönüş uygulanmadı.
-
-Telefon verileri ve Firebase bu işlemle geri alınmaz. Yeni SQLite kayıtları korunur ancak eski uygulama bunları göstermeyebilir. Gerekirse önceki güvenli Firebase kurallarını Console'da ayrıca yayımla; süreli herkese açık kurallara dönme.
+Telefon verileri ve Firebase bu işlemle geri alınmaz. Yeni yerel kayıtlar korunur, ancak eski sürüm bunları göstermeyebilir.
 
 ## Kontroller ve sınırlar
 
