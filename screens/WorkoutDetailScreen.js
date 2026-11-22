@@ -1,6 +1,8 @@
 // screens/WorkoutDetailScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { useAccount } from '../components/AccountProvider';
+import ThemedDialog from '../components/ThemedDialog';
 import { saveProgram } from '../services/localStore';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +16,7 @@ export default function WorkoutDetailScreen({ route, navigation }) {
   
   // Arka Plan Mantığı: Özel program hesaptan, hazır program veri dosyasından okunur.
   const { account, user } = useAccount();
+  const [resumePromptVisible, setResumePromptVisible] = useState(false);
   const { categoryId } = route.params || {};
   const category = account?.programs.find(p => p.id === categoryId && !p.deleted)
     || getWorkoutCategories().find(c => c.id === categoryId);
@@ -52,19 +55,46 @@ export default function WorkoutDetailScreen({ route, navigation }) {
   };
 
   // Yarım kalan antrenman varken yeni başlangıç taslağın üzerine yazar; önce sor.
-  const startWorkout = () => {
-    const start = () => navigation.navigate('ActiveWorkout', { categoryId: category.id });
-    const draft = account?.draft;
-    if (!draft) { start(); return; }
-    Alert.alert('Yarım kalan antrenmanın var', `“${draft.program?.title || 'Antrenman'}” kaldığı yerde bekliyor. Yeni antrenman başlatırsan o ilerleme silinir.`, [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Yarım kalana devam et', onPress: () => navigation.navigate('ActiveWorkout', { resume: 'true' }) },
-      { text: 'Yeniyi başlat', style: 'destructive', onPress: start },
-    ]);
-  };
+  const draft = account?.draft;
+  const startNew = () => { setResumePromptVisible(false); navigation.navigate('ActiveWorkout', { categoryId: category.id }); };
+  const resumeDraft = () => { setResumePromptVisible(false); navigation.navigate('ActiveWorkout', { resume: 'true' }); };
+  const startWorkout = () => { if (draft) setResumePromptVisible(true); else startNew(); };
+  const draftTotal = draft?.program?.exercises?.length || 0;
+  const draftMinutes = Math.max(1, Math.round((draft?.elapsed || 0) / 60));
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
+      <ThemedDialog
+        visible={resumePromptVisible}
+        onClose={() => setResumePromptVisible(false)}
+        icon="progress-clock"
+        eyebrow="YARIM KALAN ANTRENMAN"
+        title="Kaldığın yerden devam et"
+        message="Yeni antrenman başlatırsan yarım kalan antrenmandaki ilerleme silinir."
+        actions={[
+          { label: 'Yarım kalana devam et', onPress: resumeDraft, variant: 'primary', icon: 'play' },
+          { label: 'Yeni antrenmanı başlat', onPress: startNew, variant: 'danger', icon: 'restart' },
+          { label: 'Vazgeç', onPress: () => setResumePromptVisible(false) },
+        ]}
+      >
+        {!!draft && <View style={styles.draftSummary}>
+          <Text style={styles.draftTitle} numberOfLines={2}>{draft.program?.title || 'Antrenman'}</Text>
+          <View style={styles.draftMetaRow}>
+            {draftTotal > 0 && <View style={styles.draftChip}>
+              <MaterialCommunityIcons name="format-list-numbered" size={14} color={colors.muted} />
+              <Text style={styles.draftChipText}>Hareket {Math.min((draft.index || 0) + 1, draftTotal)}/{draftTotal}</Text>
+            </View>}
+            <View style={styles.draftChip}>
+              <MaterialCommunityIcons name="timer-outline" size={14} color={colors.muted} />
+              <Text style={styles.draftChipText}>{draftMinutes} dk</Text>
+            </View>
+            {!!draft.sets?.length && <View style={styles.draftChip}>
+              <MaterialCommunityIcons name="check-circle-outline" size={14} color={colors.muted} />
+              <Text style={styles.draftChipText}>{draft.sets.length} set</Text>
+            </View>}
+          </View>
+        </View>}
+      </ThemedDialog>
       {/* Üst Header */}
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
@@ -173,6 +203,11 @@ export default function WorkoutDetailScreen({ route, navigation }) {
 }
 
 const getStyles = (colors, isDarkMode) => StyleSheet.create({
+  draftSummary: { width: '100%', backgroundColor: colors.background, borderRadius: 16, borderWidth: 1, borderColor: colors.border, borderLeftWidth: 4, borderLeftColor: colors.red, padding: 14, gap: 10, marginBottom: 14 },
+  draftTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  draftMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  draftChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceRaised, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
+  draftChipText: { color: colors.text, fontSize: 12, fontWeight: '600' },
   guideSection: { gap: 12, marginBottom: 28 },
   guideTitle: { color: colors.muted, fontSize: 12, fontWeight: '800', letterSpacing: 1.8 },
   guideCard: { padding: 18, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },

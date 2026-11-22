@@ -3,12 +3,15 @@ import { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+/** Thumb travel time; the theme switch waits for it (see ThemeContext). */
+export const TOGGLE_MS = 180;
+
 /** @param {{ value: boolean, onChange: (value: boolean) => void }} props */
 export default function ThemeToggle({ value, onChange }) {
   const progress = useSharedValue(value ? 1 : 0);
   const animateTo = useCallback(next => {
     progress.set(withTiming(next ? 1 : 0, {
-      duration: 180, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System,
+      duration: TOGGLE_MS, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System,
     }));
   }, [progress]);
   useEffect(() => { animateTo(value); }, [value, animateTo]);

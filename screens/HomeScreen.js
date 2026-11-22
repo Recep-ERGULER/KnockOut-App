@@ -77,6 +77,9 @@ export default function HomeScreen({ navigation }) {
   const styles = getStyles(colors);
 
   const { account } = useAccount();
+  const draft = account?.draft;
+  const draftTotal = draft?.program?.exercises?.length || 0;
+  const draftMinutes = Math.max(1, Math.round((draft?.elapsed || 0) / 60));
   const workoutCount = account?.workouts.filter(w => !w.deleted).length || 0;
   const xp = workoutCount * 200;
   const customWorkouts = account?.programs.filter(p => !p.deleted) || [];
@@ -113,8 +116,27 @@ export default function HomeScreen({ navigation }) {
     <View style={styles.dashboardContainer}>
       {/* Karşılama başlığını gösterir. */}
       <Text style={styles.greetingTitle}>Ringe hoş geldin.</Text>
-      {account?.draft && <Pressable style={styles.createBtn} onPress={() => navigation.navigate('ActiveWorkout', { resume: 'true' })}>
-        <Text style={styles.createBtnText}>Yarım kalan antrenmanına devam et</Text>
+      {/* Yarım kalan antrenman kartı: programın adı ve ilerlemesiyle devam etmeyi önerir. */}
+      {draft && <Pressable
+        onPress={() => navigation.navigate('ActiveWorkout', { resume: 'true' })}
+        accessibilityRole="button"
+        accessibilityLabel={`Yarım kalan antrenmana devam et: ${draft.program?.title || 'Antrenman'}`}
+        style={({ pressed }) => [styles.resumeCard, pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] }]}
+      >
+        <View style={styles.resumeIcon}>
+          <MaterialCommunityIcons name="play" size={26} color="#FFF" />
+        </View>
+        <View style={styles.resumeCopy}>
+          <Text style={styles.resumeEyebrow}>YARIM KALAN ANTRENMAN</Text>
+          <Text style={styles.resumeTitle} numberOfLines={1}>{draft.program?.title || 'Antrenman'}</Text>
+          <Text style={styles.resumeMeta} numberOfLines={1}>
+            {draftTotal > 0 ? `Hareket ${Math.min((draft.index || 0) + 1, draftTotal)}/${draftTotal} · ` : ''}{draftMinutes} dk · Kaldığın yerden devam et
+          </Text>
+          {draftTotal > 0 && <View style={styles.resumeTrack}>
+            <View style={[styles.resumeFill, { width: `${Math.round(Math.min(1, (draft.index || 0) / draftTotal) * 100)}%` }]} />
+          </View>}
+        </View>
+        <MaterialCommunityIcons name="chevron-right" size={26} color={colors.red} />
       </Pressable>}
 
       {/* Rütbe ve istatistik kartını oluşturur. */}
@@ -317,6 +339,14 @@ const getStyles = (colors) => StyleSheet.create({
   // Antrenman oluşturma butonundaki simge ve yazıyı yatayda ortalar.
   // Arka plan, iç boşluk, yuvarlak köşe, kesikli kırmızı kenarlık
   // ve alt dış boşluk uygular.
+  resumeCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, borderLeftWidth: 4, borderLeftColor: colors.red, padding: spacing.md, marginBottom: spacing.lg, ...shadows.card },
+  resumeIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center' },
+  resumeCopy: { flex: 1, gap: 3 },
+  resumeEyebrow: { color: colors.red, fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
+  resumeTitle: { ...typography.title, fontSize: 17, color: colors.text },
+  resumeMeta: { color: colors.muted, fontSize: 12 },
+  resumeTrack: { height: 4, borderRadius: 2, backgroundColor: colors.surfaceRaised, overflow: 'hidden', marginTop: 6 },
+  resumeFill: { height: 4, borderRadius: 2, backgroundColor: colors.red },
   createBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceRaised, paddingVertical: 14, borderRadius: radius.md, borderWidth: 1, borderColor: colors.red, marginBottom: spacing.lg, borderStyle: 'dashed' },
 
   // Buton yazısını kırmızı ve kalın gösterir.

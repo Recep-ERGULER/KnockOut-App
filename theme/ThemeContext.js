@@ -15,6 +15,9 @@ const ThemeContext = createContext();
 // - Web: every colour change is briefly CSS-transitioned instead.
 // - "Reduce motion" on, or the photo fails: the theme switches instantly.
 const CROSSFADE_MS = 260;
+// Taking the screenshot briefly occupies the UI thread. Wait until the toggle's thumb
+// has finished moving, so the switch itself never stutters.
+const TOGGLE_SETTLE_MS = 200;
 const SNAPSHOT_TIMEOUT_MS = 600;
 const WEB_TRANSITION_CSS = '*{transition:background-color 260ms ease,border-color 260ms ease,color 260ms ease !important}';
 
@@ -52,6 +55,7 @@ export const ThemeProvider = ({ children }) => {
     }
     if (busy.current) { queued.current = value; return; }
     busy.current = true;
+    await new Promise(resolve => { timers.current.push(setTimeout(resolve, TOGGLE_SETTLE_MS)); });
     let uri = null;
     try { uri = await captureScreen(rootRef); } catch { uri = null; }
     if (!uri) { busy.current = false; setDark(value); return; }
