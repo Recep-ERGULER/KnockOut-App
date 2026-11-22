@@ -1,0 +1,62 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function validWeight(prs, exercise) {
+      let weight = prs.get(exercise, 0);
+      return weight is number && weight >= 0 && weight <= 600;
+    }
+
+    function validLeaderboardEntry() {
+      let data = request.resource.data;
+      return data.keys().hasAll(["displayName", "prs"])
+        && data.keys().hasOnly(["displayName", "prs"])
+        && data.displayName is string
+        && data.displayName.size() > 0 && data.displayName.size() <= 100
+        && data.prs is map
+        && data.prs.keys().hasOnly([
+          "squat", "deadlift", "bench_press", "weighted_pullup", "farmers_walk"
+        ])
+        && validWeight(data.prs, "squat")
+        && validWeight(data.prs, "deadlift")
+        && validWeight(data.prs, "bench_press")
+        && validWeight(data.prs, "weighted_pullup")
+        && validWeight(data.prs, "farmers_walk");
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      // Opt-out must remove the public entry in the same atomic operation.
+      allow create, update: if isOwner(userId)
+        && (request.resource.data.get("isPublic", false) == true
+          || !existsAfter(/databases/$(database)/documents/leaderboard/$(userId)));
+      match /workouts/{workoutId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.id == workoutId
+          && request.resource.data.duration is number
+          && request.resource.data.duration >= 0
+          && request.resource.data.weights is map;
+      }
+      match /programs/{programId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.id == programId
+          && request.resource.data.title is string
+          && request.resource.data.exercises is list;
+      }
+    }
+
+    match /leaderboard/{userId} {
+      allow read: if request.auth != null;
+      allow create, update: if isOwner(userId)
+        && validLeaderboardEntry()
+        && getAfter(/databases/$(database)/documents/users/$(userId)).data.get("isPublic", false) == true;
+      allow delete: if isOwner(userId);
+    }
+  }
+}
