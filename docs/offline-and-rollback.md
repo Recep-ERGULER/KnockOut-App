@@ -1,6 +1,6 @@
 # Çalışma düzeni ve geri dönüş
 
-İlk giriş internet gerektirir. Oturumu bu cihazda açık olan kullanıcı antrenman, geçmiş, profil ve özel program işlemlerini internetsiz yapabilir. Kayıt önce cihazda, hesaba ayrılmış alana yazılır; aynı yazmada buluta aktarım kuyruğuna eklenir. Android/iOS SQLite, web AsyncStorage kullanır. Çıkış geçmişi silmez. Uygulama açıkken aktarım yeniden denenir; ön plana gelmek veya **Şimdi eşitle** seçmek de aktarımı tetikler. Uygulama tamamen kapalıyken aktarım yapılmaz.
+İlk giriş internet gerektirir. Oturumu bu cihazda açık olan kullanıcı antrenman, geçmiş, profil ve özel program işlemlerini internetsiz yapabilir. Kayıt önce cihazda, hesaba ayrılmış alana yazılır; aynı yazmada buluta aktarım kuyruğuna eklenir. Android/iOS SQLite, web AsyncStorage kullanır. Çıkış geçmişi silmez. İnternet geri gelince aktarım birkaç saniye içinde kendiliğinden başlar (expo-network). Ayrıca uygulama açıkken bekleyen iş varsa düzenli yeniden denenir; ön plana gelmek veya **Şimdi eşitle** seçmek de aktarımı tetikler. Uygulama tamamen kapalıyken aktarım yapılmaz.
 
 Antrenman taslağı sadece cihazdadır. Sayaç arka plana geçince duraklar; geçişlerde ve yaklaşık 10 saniyede bir kontrol noktası alınır. Ani kapanışta son birkaç saniye kaybolabilir. Tamamlanmış antrenman sabit kimlikle kaydedilir; tekrar denemek ikinci kayıt üretmez.
 
