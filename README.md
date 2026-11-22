@@ -6,8 +6,19 @@ Boks ve kuvvet antrenmanı takip uygulaması. Expo SDK 58, React Native 0.88 ve 
 
 ```bash
 npm install
+cp .env.example .env   # Windows: copy .env.example .env  — ardından değerleri doldur
 npx expo start
 ```
+
+Firebase web ayarları kodda değil, `.env` dosyasındadır (`EXPO_PUBLIC_FIREBASE_*`). `.env` Git'e eklenmez. Değerler Firebase Console → Proje ayarları → Web uygulaması bölümündedir.
+
+EAS ile bulutta derlerken `.env` yüklenmez; aynı değişkenleri EAS'a bir kez ekle:
+
+```bash
+npx eas-cli@latest env:create --name EXPO_PUBLIC_FIREBASE_API_KEY --value <değer> --environment production --environment preview --environment development --visibility plaintext
+```
+
+Diğer beş `EXPO_PUBLIC_FIREBASE_*` değişkeni için de aynısını yap.
 
 Expo Go ile açabilir ya da development build kullanabilirsin. Uzak bildirimler Android'de Expo Go'da çalışmaz; uygulama şu an bildirim kurmuyor.
 

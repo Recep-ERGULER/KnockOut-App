@@ -13,6 +13,13 @@ const firebaseConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID
 };
 
+// Values come from .env (see .env.example) or, for EAS builds, from EAS environment
+// variables. Fail with a clear message instead of a vague Firebase error.
+const missing = Object.entries(firebaseConfig).filter(([, value]) => !value).map(([key]) => key);
+if (missing.length) {
+  throw new Error(`Firebase ayarları eksik (${missing.join(', ')}). .env.example dosyasını .env olarak kopyalayıp doldur.`);
+}
+
 // GÜVENLİK MEKANİZMASI: Eğer uygulama zaten başlatılmışsa onu kullan, yoksa yenisini başlat.
 let app;
 if (!getApps().length) {
