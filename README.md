@@ -1,28 +1,5 @@
 # Knockout (Boks S&C)
 
-## Overview (English)
-
-Knockout is a mobile app for planning and logging boxing and strength & conditioning workouts, built with Expo SDK 58, React Native and Expo Router.
-
-**Key features**
-
-- Ready-made training programs and workout logging
-- Offline-first: records are saved on the device first (SQLite on Android/iOS, AsyncStorage on web) and synced to Firestore through a queue when the connection returns
-- Pending changes are shown in the settings screen, with a *Sync now* option
-- Optional public leaderboard for personal records
-- Firestore security rules ensure each user can access only their own data
-- Lint and tests run automatically with GitHub Actions
-
-**Tech stack:** JavaScript, React Native, Expo, Expo Router, Firebase (Authentication, Firestore), SQLite
-
-**Getting started:** run `npm install`, copy `.env.example` to `.env` and fill in your Firebase web app config, then run `npx expo start`. More details are below in Turkish.
-
-**License:** all rights reserved (see `LICENSE`).
-
----
-
-*The full documentation below is in Turkish.*
-
 Boks ve kuvvet antrenmanı takip uygulaması. Expo SDK 58, React Native 0.88 ve Expo Router ile yazıldı. Uygulama kodu JavaScript'tir (`.js`); tipler JSDoc ile belgelenir.
 
 ## Başlatma
