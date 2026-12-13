@@ -6,6 +6,17 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    // Misafir (anonim) olmayan hesap. Kendi kaydını yazabilir; eski hesapların eşitlemesi bozulmasın
+    // diye yazmak için e-posta doğrulaması aranmaz (yeni hesaplar doğrulanana kadar paylaşımı açamaz).
+    function isMember() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != "anonymous";
+    }
+
+    // Tabloyu görmek için e-posta da doğrulanmış olmalı: başkasının e-postasıyla açılan hesap göremez.
+    function isVerifiedMember() {
+      return isMember() && request.auth.token.email_verified == true;
+    }
+
     function validWeight(prs, exercise) {
       let weight = prs.get(exercise, 0);
       return weight is number && weight >= 0 && weight <= 600;
@@ -30,8 +41,14 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get: if isOwner(userId);
+      // Hesap silme: kullanıcı kendi kaydını ve alt koleksiyonlarını silebilir.
+      allow delete: if isOwner(userId);
       // Opt-out must remove the public entry in the same atomic operation.
+      // Boyut sınırları: kötüye kullanımda dev belgelerin yazılmasını engeller.
       allow create, update: if isOwner(userId)
+        && request.resource.data.keys().size() <= 40
+        && request.resource.data.get("displayName", "") is string
+        && request.resource.data.get("displayName", "").size() <= 100
         && (request.resource.data.get("isPublic", false) == true
           || !existsAfter(/databases/$(database)/documents/leaderboard/$(userId)));
       match /workouts/{workoutId} {
@@ -40,23 +57,48 @@ service cloud.firestore {
           && request.resource.data.id == workoutId
           && request.resource.data.duration is number
           && request.resource.data.duration >= 0
-          && request.resource.data.weights is map;
+          && request.resource.data.weights is map
+          && request.resource.data.keys().size() <= 20
+          && request.resource.data.get("sets", []) is list
+          && request.resource.data.get("sets", []).size() <= 1000;
+        allow delete: if isOwner(userId);
       }
       match /programs/{programId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId)
           && request.resource.data.id == programId
           && request.resource.data.title is string
-          && request.resource.data.exercises is list;
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.exercises is list
+          && request.resource.data.exercises.size() <= 50
+          && request.resource.data.keys().size() <= 20;
+        allow delete: if isOwner(userId);
       }
     }
 
     match /leaderboard/{userId} {
-      allow read: if request.auth != null;
-      allow create, update: if isOwner(userId)
+      allow get: if isVerifiedMember();
+      // Liste en fazla 500 kayıt: ilk 100 gösterilir, kendi sıran 500'e kadar sayılır.
+      allow list: if isVerifiedMember() && request.query.limit <= 500;
+      // Paylaşım için e-posta doğrulanmış olmalı (başkasının e-postasıyla açılan hesap tabloya çıkamaz).
+      allow create, update: if isOwner(userId) && isVerifiedMember()
         && validLeaderboardEntry()
         && getAfter(/databases/$(database)/documents/users/$(userId)).data.get("isPublic", false) == true;
       allow delete: if isOwner(userId);
+    }
+
+    // Uygunsuz isim bildirimleri. Yalnızca eklenebilir; Firebase Console'dan okunur.
+    match /reports/{reportId} {
+      allow create: if isVerifiedMember()
+        && request.resource.data.keys().hasOnly(["reporter", "target", "name", "exercise", "reason", "createdAt"])
+        && request.resource.data.reporter == request.auth.uid
+        && request.resource.data.target is string && request.resource.data.target.size() <= 128
+        && request.resource.data.target != request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100
+        && request.resource.data.exercise is string && request.resource.data.exercise.size() <= 40
+        && request.resource.data.reason == "name"
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if false;
     }
   }
 }

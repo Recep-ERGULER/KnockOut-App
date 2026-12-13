@@ -9,3 +9,5 @@ export function readDraft(uid) { return AsyncStorage.getItem(`@knockout_v2_draft
 export function writeDraft(uid, payload) {
   return payload === null ? AsyncStorage.removeItem(`@knockout_v2_draft_${uid}`) : AsyncStorage.setItem(`@knockout_v2_draft_${uid}`, payload);
 }
+/** @param {string} uid @returns {Promise<void>} */
+export function deleteLocalAccount(uid) { return AsyncStorage.multiRemove([`@knockout_v2_${uid}`, `@knockout_v2_draft_${uid}`]); }

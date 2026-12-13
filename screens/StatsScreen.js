@@ -69,6 +69,19 @@ export default function StatsScreen() {
   // Kategori içindeki tek bir antrenman kaydını çizen fonksiyon
   const renderRecordCard = (item, categoryObj) => {
     const hasRecords = item.weights && Object.keys(item.weights).some(k => item.weights[k] !== '');
+    // Bitiş ekranındaki "Günün Rekorları": setlerdeki en yüksek ağırlıktan farklı girilen değerler
+    // set listesinin altında ayrıca gösterilir (aynıysa tekrar yazılmaz).
+    const setMaxOf = name => Math.max(0, ...(item.sets || []).filter(set => set.name === name).map(set => Number(set.weight) || 0));
+    const dayRecords = item.sets?.length && hasRecords
+      ? Object.entries(item.weights).filter(([name, value]) => value !== '' && Number(value) > 0 && !name.toLowerCase().includes('mk-') && Number(value) !== setMaxOf(name))
+      : [];
+    // Set satırının değeri: raunt süresi, mesafe ("30 m") veya tekrar; ağırlık varsa yanında.
+    const setValue = set => {
+      const kg = set.weight ? ` × ${set.weight} kg` : '';
+      if (set.type === 'round') return `${set.seconds} sn`;
+      if (set.meters) return `${set.meters} m${kg}`;
+      return `${set.reps} tekrar${kg}`;
+    };
 
     return (
       <Animated.View key={item.id} style={styles.recordCard} layout={listLayout} exiting={revealOut}>
@@ -89,7 +102,11 @@ export default function StatsScreen() {
         {!!item.sets?.length && <View style={styles.recordsBox}>
           {item.sets.map((set, index) => <View key={index} style={styles.recordRow}>
             <Text style={[styles.recordName, { flex: 1 }]}>{set.name} · {set.set}. {set.type === 'round' ? 'raunt' : 'set'}</Text>
-            <Text style={styles.recordWeight}>{set.type === 'round' ? `${set.seconds} sn` : `${set.reps} tekrar${set.weight ? ` × ${set.weight} kg` : ''}`}</Text>
+            <Text style={styles.recordWeight}>{setValue(set)}</Text>
+          </View>)}
+          {dayRecords.map(([name, value]) => <View key={`day-${name}`} style={styles.recordRow}>
+            <Text style={[styles.recordName, { flex: 1 }]} numberOfLines={1}>{name} · günün rekoru</Text>
+            <Text style={styles.recordWeight}>{value} kg</Text>
           </View>)}
         </View>}
         {!item.sets?.length && hasRecords && (

@@ -54,7 +54,7 @@ function Chip({ icon, label, styles }) {
 }
 
 const getStyles = (colors, dark) => StyleSheet.create({
-  card: { borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: dark ? 0.15 : 0.06, shadowRadius: 7, elevation: 2 },
+  card: { borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: dark ? 0.15 : 0.06, shadowRadius: 7, elevation: 0 },
   clip: { borderRadius: 17, overflow: 'hidden', flexDirection: 'row' },
   tape: { width: 4, alignSelf: 'stretch' },
   content: { flex: 1, padding: 14, gap: 12 },

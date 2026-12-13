@@ -2,17 +2,24 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useKeepAwake } from 'expo-keep-awake';
+import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAccount } from '../components/AccountProvider';
+import CautionBadge from '../components/CautionBadge';
 import { revealIn } from '../components/motion';
+import Tap from '../components/TapPressable';
 import { getCategoryById, getExerciseUsesWeight } from '../data/workouts';
 import { getAccount, makeId, saveDraft, saveWorkout } from '../services/localStore';
-import { elapsed, remaining, roundSeconds, runnableProgram, seconds, targetReps } from '../services/workoutLogic';
+import { usePlan } from '../services/plan';
+import { DEFAULT_WEEKLY_GOAL, FULL_POINTS_SECONDS, plannedSetCount, timeFactor, workoutPoints } from '../services/progress';
+import { tick } from '../services/workoutCues';
+import { distanceMeters, elapsed, perSide, remaining, roundSeconds, runnableProgram, seconds, targetReps } from '../services/workoutLogic';
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
+import { exerciseCautions } from '../utils/planLogic';
 import { isValidWeight, WEIGHT_HINT } from '../utils/weightValidation';
 
 /** @typedef {import('../services/models').Draft} Draft */
@@ -59,9 +66,9 @@ export default function ActiveWorkoutScreen(props) {
   }, [user]);
   const message = (text) => <SafeAreaView style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: spacing.md, padding: spacing.lg, backgroundColor: colors.background }}>
     <Text accessibilityLiveRegion="polite" style={{ color: colors.text, fontSize: 16, textAlign: 'center' }}>{text}</Text>
-    <Pressable accessibilityRole="button" onPress={props.navigation.goBack} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md }}>
+    <Tap accessibilityRole="button" onPress={props.navigation.goBack} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md }}>
       <Text style={{ color: colors.red, fontWeight: 'bold' }}>Geri Dön</Text>
-    </Pressable>
+    </Tap>
   </SafeAreaView>;
   if (loadError) return message(loadError);
   if (!loaded || !user) return <SafeAreaView style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background }}>
@@ -93,10 +100,14 @@ function defaultInputs(exercise, sets) {
 }
 
 export function ActiveSession({ navigation, category, initialDraft, uid }) {
+  // Antrenman boyunca ekran kararmasın: kararırsa uygulama arka plana düşer ve antrenman duraklar.
+  useKeepAwake();
   const { colors } = useTheme();
   const styles = getStyles(colors);
 
   const { retrySync } = useAccount();
+  // Plandaki ağrı/sakatlık bölgeleri: zorlayan harekette uyarı gösterilir, antrenman engellenmez.
+  const { plan } = usePlan(uid);
   const [sessionId] = useState(() => initialDraft?.id || makeId());
   const [currentIndex, setCurrentIndex] = useState(initialDraft?.index || 0);
   const [currentSet, setCurrentSet] = useState(initialDraft?.set || 1);
@@ -116,6 +127,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
   const [exitVisible, setExitVisible] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [exitError, setExitError] = useState('');
+  const [emptyVisible, setEmptyVisible] = useState(false);
   const savingLock = useRef(false);
   const saved = useRef(false);
   const snapshot = useRef(null);
@@ -155,12 +167,13 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
           <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 21, fontWeight: '700' }}>Antrenmandan çıkmak istiyor musun?</Text>
           <Text style={{ color: colors.muted, lineHeight: 22 }}>İlerlemen saklanacak. Ana sayfadaki devam et seçeneğiyle bu antrenmana dönebilirsin. Başka bir antrenman seçersen yeni antrenman başlayacak.</Text>
           {!!exitError && <Text accessibilityLiveRegion="polite" style={{ color: colors.red }}>{exitError}</Text>}
-          <Pressable accessibilityRole="button" disabled={exiting} onPress={() => { setExitVisible(false); setIsPaused(false); }} style={styles.actionButton}>
+          <Tap accessibilityRole="button" disabled={exiting} onPress={() => { setExitVisible(false); setIsPaused(false); }} style={styles.actionButton}>
             <Text style={styles.buttonText}>Antrenmana Devam Et</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={exiting} onPress={confirmExit} style={styles.skipExerciseBtn}>
-            <Text style={{ color: colors.text, fontSize: 16 }}>{exiting ? 'Kaydediliyor…' : 'Evet, Çık'}</Text>
-          </Pressable>
+          </Tap>
+          <Tap accessibilityRole="button" disabled={exiting} onPress={confirmExit} style={styles.exitButton}>
+            {exiting ? <ActivityIndicator color={colors.text} /> : <MaterialCommunityIcons name="exit-to-app" size={20} color={colors.text} />}
+            <Text style={styles.exitButtonText}>{exiting ? 'Kaydediliyor…' : 'Evet, Çık'}</Text>
+          </Tap>
         </View>
       </View>
     </Modal>
@@ -200,10 +213,15 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
   const isLastExercise = currentIndex === exercises.length - 1;
   const totalSets = Number(currentExercise.sets) || 1;
   const timed = isTimed(currentExercise);
+  // Mesafeli hareket ("30 m"): tekrar sorulmaz; set bitince tamamlanmış sayılır.
+  const distance = timed ? 0 : distanceMeters(currentExercise.reps);
   const usesWeight = !timed && getExerciseUsesWeight(currentExercise);
+  const cautions = exerciseCautions(currentExercise, category.id, plan?.limits);
   // Rekor formu yalnızca ağırlıklı hareketleri gösterir; set ağırlıkları varsayılan olur.
   const weightedExercises = exercises.filter(ex => !isTimed(ex) && getExerciseUsesWeight(ex))
     .filter((ex, index, list) => list.findIndex(item => item.name === ex.name) === index);
+  // Bitiş ekranı: en az bir seti kaydedilen hareket sayısı.
+  const doneExercises = exercises.filter(ex => sets.some(set => set.exerciseId === (ex.exerciseKey || ex.id) && set.name === ex.name)).length;
   /** @type {Object<string, number>} */
   const setMax = {};
   for (const set of sets) if (set.weight > 0) setMax[set.name] = Math.max(setMax[set.name] || 0, set.weight);
@@ -249,6 +267,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     return () => clearInterval(interval);
   }, [mode, isFinished, isPaused]);
 
+
   /**
    * Biten seti kaydeder. Süreli harekette geçen süre, kuvvet hareketinde girilen tekrar
    * ve ağırlık tutulur. Tekrar alanı boşsa set kaydedilmez. Geçersiz girişte null döner.
@@ -257,15 +276,15 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
   const recordCurrentSet = () => {
     const base = { exerciseId: currentExercise.exerciseKey || currentExercise.id, name: currentExercise.name, set: currentSet };
     if (timed) {
-      return [...sets, { ...base, reps: 0, weight: 0, seconds: exerciseTime, type: 'round' }];
+      return [...sets, { ...base, reps: 0, weight: 0, seconds: roundLength > 0 ? Math.min(exerciseTime, roundLength) : exerciseTime, type: 'round' }];
     }
-    const repsText = setInputs.reps.trim();
+    const repsText = distance ? '1' : setInputs.reps.trim();
     const kgText = setInputs.kg.trim();
     if (repsText === '') return sets;
     const reps = Number(repsText);
     if (!/^\d{1,3}$/.test(repsText) || reps < 1 || reps > 200) { setSetError('Tekrarı 1–200 arasında gir veya alanı boş bırak.'); return null; }
     if (usesWeight && !isValidWeight(kgText)) { setSetError('Ağırlık: ' + WEIGHT_HINT); return null; }
-    return [...sets, { ...base, reps, weight: usesWeight && kgText ? Number(kgText) : 0, seconds: exerciseTime, type: 'strength' }];
+    return [...sets, { ...base, reps, weight: usesWeight && kgText ? Number(kgText) : 0, seconds: exerciseTime, type: 'strength', ...(distance ? { meters: distance } : {}) }];
   };
 
   const startRest = () => {
@@ -310,6 +329,30 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     } else handleNextSet();
   };
 
+  // Süreli raunt geri sayar; süre dolunca raunt kendiliğinden biter (elle basmaya gerek yok).
+  const roundLength = timed ? roundSeconds(currentExercise) : 0;
+  const roundLeft = Math.max(0, roundLength - exerciseTime);
+  const autoEnded = useRef('');
+  useEffect(() => {
+    if (mode !== 'exercise' || !timed || isPaused || isFinished || roundLength <= 0) return;
+    const key = `${currentIndex}-${currentSet}`;
+    if (exerciseTime >= roundLength && autoEnded.current !== key) {
+      autoEnded.current = key;
+      handleAction();
+    }
+  });
+  useEffect(() => {
+    if (mode === 'exercise' && timed && !isPaused && !isFinished && roundLeft > 0 && roundLeft <= 3) tick();
+  }, [roundLeft, mode, timed, isPaused, isFinished]);
+  // "20 sn / taraf": sürenin yarısında ekranda "TARAF DEĞİŞTİR" yazar.
+  const sides = timed && perSide(currentExercise.reps);
+  const halfway = sides ? Math.floor(roundLength / 2) : 0;
+  // Hazırlık ve dinlenmenin son 3 saniyesinde kısa tık.
+  useEffect(() => {
+    if (isFinished || isPaused || mode === 'exercise') return;
+    if (timeLeft > 0 && timeLeft <= 3) tick();
+  }, [timeLeft, mode, isFinished, isPaused]);
+
   /** @param {'reps' | 'kg'} field @param {string} text */
   const changeSetInput = (field, text) => {
     setSetError('');
@@ -326,13 +369,25 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     setWeights(prev => ({ ...prev, [exerciseName]: text }));
   };
 
-  const saveAndExit = async () => {
+  // Bitiş ekranındaki puan, ana sayfadaki XP hesabıyla aynı kuraldan gelir.
+  const plannedSets = plannedSetCount(category);
+  const earnedPoints = workoutPoints({ sets, plannedSets, duration: globalTime });
+  // 10 dakikadan kısa antrenmanda puan süreyle azalır; bitiş ekranında kısaca söylenir.
+  const shortWorkout = sets.length > 0 && timeFactor({ duration: globalTime }) < 1;
+  const shortNote = shortWorkout ? `Antrenman ${Math.round(FULL_POINTS_SECONDS / 60)} dakikadan kısa sürdüğü için puan süreye göre azaldı.` : '';
+  // Haftalık hedef antrenmana kaydedilir: plan sonradan değişse de geçmiş haftaların bonusu değişmez.
+  const weeklyGoal = plan?.weekDays?.length || DEFAULT_WEEKLY_GOAL;
+
+  // Hiç set yapılmadıysa önce sorulur: kayıt puan getirmez.
+  const saveAndExit = async (confirmedEmpty = false) => {
     if (savingLock.current) return;
     if (!Object.values(weights).every(value => isValidWeight(value))) {
       setWeightError('Kaydetmeden önce ağırlıkları düzelt. ' + WEIGHT_HINT);
       return;
     }
     if (!uid) { setWeightError('Oturum bulunamadı. Tekrar giriş yap.'); return; }
+    if (sets.length === 0 && confirmedEmpty !== true) { setEmptyVisible(true); return; }
+    setEmptyVisible(false);
     /** @type {Object<string, string | number>} */
     const finalWeights = { ...setMax };
     for (const [name, value] of Object.entries(weights)) {
@@ -344,7 +399,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     try {
       await saveWorkout(uid, {
         id: sessionId, date: new Date().toISOString(), categoryId: category.id,
-        categoryTitle: category.title, duration: globalTime, weights: finalWeights, sets,
+        categoryTitle: category.title, duration: globalTime, weights: finalWeights, sets, plannedSets, weeklyGoal,
       });
       ok = true;
     } catch {
@@ -359,8 +414,44 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     }
   };
 
+  // Boş antrenmanı kaydetmeden çıkar: taslak silinir, geçmişe bir şey eklenmez.
+  const discardAndExit = async () => {
+    if (savingLock.current) return;
+    savingLock.current = true;
+    setSaving(true);
+    let ok = false;
+    try {
+      await saveDraft(uid, null);
+      ok = true;
+    } catch {
+      setWeightError('Antrenman kapatılamadı. Tekrar dene.');
+    }
+    savingLock.current = false;
+    setSaving(false);
+    setEmptyVisible(false);
+    if (ok) { saved.current = true; navigation.reset({ routes: [{ name: 'Home' }] }); }
+  };
+
+  const emptyDialog = (
+    <Modal visible={emptyVisible} transparent animationType="fade" onRequestClose={() => { if (!saving) setEmptyVisible(false); }}>
+      <View style={{ flex: 1, backgroundColor: '#0009', justifyContent: 'center', padding: spacing.lg }}>
+        <View style={{ backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.lg, gap: spacing.md }}>
+          <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 21, fontWeight: '700' }}>Hiç set kaydedilmedi</Text>
+          <Text style={{ color: colors.muted, lineHeight: 22 }}>Bu antrenmanda tamamlanan set yok. Yine de kaydedersen geçmişine eklenir ama puan kazandırmaz.</Text>
+          <Tap accessibilityRole="button" disabled={saving} onPress={() => saveAndExit(true)} style={styles.actionButton}>
+            <Text style={styles.buttonText}>Yine de Kaydet</Text>
+          </Tap>
+          <Tap accessibilityRole="button" disabled={saving} onPress={discardAndExit} style={styles.exitButton}>
+            <MaterialCommunityIcons name="close-circle-outline" size={20} color={colors.text} />
+            <Text style={styles.exitButtonText}>Kaydetmeden Çık</Text>
+          </Tap>
+        </View>
+      </View>
+    </Modal>
+  );
+
   const renderPauseButton = () => (
-    <Pressable 
+    <Tap 
       accessibilityRole="button"
       accessibilityState={{ selected: isPaused }}
       hitSlop={8}
@@ -375,7 +466,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       <Text style={[styles.pauseBtnText, isPaused && { color: '#FFF' }]}>
         {isPaused ? 'DEVAM ET' : 'DURDUR'}
       </Text>
-    </Pressable>
+    </Tap>
   );
 
   // Ağırlıksız (boks, kondisyon, vücut ağırlığı) antrenmanlar için ayrı bitiş ekranı:
@@ -400,11 +491,12 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       roundSets.length > 0
         ? { icon: 'fire', label: 'Aktif çalışma', value: formatTime(activeSeconds) }
         : { icon: 'arm-flex-outline', label: 'Toplam tekrar', value: String(totalReps) },
-      { icon: 'star-four-points-outline', label: 'Kazanılan puan', value: '+200' },
+      { icon: 'star-four-points-outline', label: 'Kazanılan puan', value: `+${earnedPoints}` },
     ];
     return (
       <SafeAreaView style={styles.container}>
         {exitDialog}
+        {emptyDialog}
         <ScrollView contentContainerStyle={styles.doneScroll} showsVerticalScrollIndicator={false}>
           <Animated.View style={styles.doneHero} entering={revealIn}>
             <View style={styles.doneBadgeOuter}>
@@ -426,6 +518,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
               </View>
             ))}
           </View>
+          {!!shortNote && <Text style={styles.pointsNote}>{shortNote}</Text>}
 
           <View style={styles.doneSection}>
             <Text style={styles.doneSectionTitle}>Hareket Özeti</Text>
@@ -445,10 +538,10 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
         </ScrollView>
 
         <View style={styles.bottomBar}>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }} disabled={saving} onPress={saveAndExit} style={({ pressed }) => [styles.actionButton, pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] }]}>
+          <Tap accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }} disabled={saving} onPress={() => saveAndExit()} style={({ pressed }) => [styles.actionButton, pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] }]}>
             <Text style={styles.buttonText}>{saving ? 'Kaydediliyor…' : 'Kaydet ve Çık'}</Text>
             <MaterialCommunityIcons name="content-save-check" size={24} color="#FFF" />
-          </Pressable>
+          </Tap>
         </View>
       </SafeAreaView>
     );
@@ -458,6 +551,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     return (
       <SafeAreaView style={styles.container}>
         {exitDialog}
+        {emptyDialog}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={styles.finishedScroll} showsVerticalScrollIndicator={false}>
             <Animated.View style={styles.finishedHeader} entering={revealIn}>
@@ -475,16 +569,23 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
                 <View style={styles.statDivider} />
                 <View style={styles.statItem}>
                   <MaterialCommunityIcons name="dumbbell" size={24} color={colors.muted} />
-                  <Text style={styles.statLabel}>Hareket</Text>
-                  <Text style={styles.statValue}>{exercises.length}</Text>
+                  <Text style={styles.statLabel}>Yapılan hareket</Text>
+                  <Text style={styles.statValue}>{doneExercises} / {exercises.length}</Text>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statItem}>
+                  <MaterialCommunityIcons name="star-four-points-outline" size={24} color={colors.muted} />
+                  <Text style={styles.statLabel}>Puan</Text>
+                  <Text style={styles.statValue}>+{earnedPoints}</Text>
                 </View>
               </View>
+              {!!shortNote && <Text style={styles.pointsNote}>{shortNote}</Text>}
             </Animated.View>
 
-            {/* YENİ: GÜNÜN REKORLARI (1RM FORMU) */}
+            {/* GÜNÜN REKORLARI: bu antrenmanda kaldırılan en ağır yük (tahmini 1RM değil) */}
             <View style={styles.recordsSection}>
               <Text style={styles.recordsTitle}>Günün Rekorları (Opsiyonel)</Text>
-              <Text style={styles.recordsSubtitle}>Kaldırdığın maksimum ağırlıkları kaydet. En fazla 3 rakam, 0–600 kg.</Text>
+              <Text style={styles.recordsSubtitle}>Kaldırdığın maksimum ağırlıkları kaydet. En fazla 3 rakam, 0–600 kg. Bu değerler kişisel rekorlarına işlenir; liderlik tablosu yalnızca kaydettiğin setlerden hesaplanır.</Text>
               
               {weightError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.red, marginBottom: 12 }}>{weightError}</Text> : null}
               {weightedExercises.map((ex) => (
@@ -509,10 +610,10 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
           </ScrollView>
 
           <View style={styles.bottomBar}>
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }} disabled={saving} onPress={saveAndExit} style={({ pressed }) => [styles.actionButton, pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] }]}>
+            <Tap accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }} disabled={saving} onPress={() => saveAndExit()} style={({ pressed }) => [styles.actionButton, pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] }]}>
               <Text style={styles.buttonText}>{saving ? 'Kaydediliyor…' : 'Kaydet ve Çık'}</Text>
               <MaterialCommunityIcons name="content-save-check" size={24} color="#FFF" />
-            </Pressable>
+            </Tap>
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -528,12 +629,12 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
           <MaterialCommunityIcons name={isPaused ? "pause-circle" : "clock-outline"} size={16} color={isPaused ? colors.muted : colors.red} />
           <Text style={[styles.globalTimerText, isPaused && { color: colors.muted }]}>{formatTime(globalTime)}</Text>
         </View>
-        <Pressable onPress={requestExit} accessibilityRole="button" accessibilityLabel="Antrenmandan çık" hitSlop={10}>
+        <Tap onPress={requestExit} accessibilityRole="button" accessibilityLabel="Antrenmandan çık" hitSlop={10}>
           <MaterialCommunityIcons name="close" size={28} color={colors.text} />
-        </Pressable>
+        </Tap>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {mode === 'prepare' ? (
           <Animated.View key={`prepare-${currentIndex}`} style={styles.timerContainer} entering={revealIn}>
@@ -541,6 +642,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
               <MaterialCommunityIcons name="lightning-bolt" size={64} color={colors.red} />
               <Text style={styles.timerTitle}>{isPaused ? 'DURAKLATILDI' : 'HAZIR OL!'}</Text>
               <Text style={styles.timerClock}>{timeLeft}</Text>
+              {cautions.length > 0 && <CautionBadge cautions={cautions} note={`Sıradaki hareket: ${currentExercise.name}`} />}
             </Dimmable>
             <View style={styles.pauseWrapper}>
               {renderPauseButton()}
@@ -551,9 +653,11 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
             <Dimmable dimmed={isPaused} style={styles.fadeGroup}>
               <Text style={styles.exerciseName}>{currentExercise.name}</Text>
               <View style={styles.activeTimerRow}>
-                <MaterialCommunityIcons name="timer-outline" size={36} color={colors.red} />
-                <Text style={styles.activeTimerClock}>{formatTime(exerciseTime)}</Text>
+                <MaterialCommunityIcons name={timed ? 'bell-ring-outline' : 'timer-outline'} size={36} color={colors.red} />
+                <Text style={[styles.activeTimerClock, timed && roundLeft <= 10 && { color: colors.red }]}
+                  accessibilityLabel={timed ? `Raunt bitimine ${roundLeft} saniye` : undefined}>{formatTime(timed ? roundLeft : exerciseTime)}</Text>
               </View>
+              {sides && <Text style={styles.sideLabel} accessibilityLiveRegion="polite">{roundLeft > halfway ? '1. TARAF' : '2. TARAF · TARAF DEĞİŞTİR'}</Text>}
             </Dimmable>
             
             <View style={styles.pauseWrapper}>
@@ -572,13 +676,14 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
                 </View>
               </View>
               <Text style={styles.description}>{currentExercise.description}</Text>
+              <CautionBadge cautions={cautions} />
             </Dimmable>
             {!timed && <View style={styles.setInputs}>
-              <View style={styles.setInputGroup}>
+              {!distance && <View style={styles.setInputGroup}>
                 <Text style={styles.setInputLabel}>Gerçekleşen tekrar</Text>
                 <TextInput style={styles.setInput} value={setInputs.reps} onChangeText={text => changeSetInput('reps', text)}
                   keyboardType="number-pad" maxLength={3} accessibilityLabel="Gerçekleşen tekrar" placeholder="—" placeholderTextColor={colors.muted} />
-              </View>
+              </View>}
               {usesWeight && <View style={styles.setInputGroup}>
                 <Text style={styles.setInputLabel}>Ağırlık (kg)</Text>
                 <TextInput style={styles.setInput} value={setInputs.kg} onChangeText={text => changeSetInput('kg', text)}
@@ -602,7 +707,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       </ScrollView>
 
       <View style={styles.bottomBar}>
-        <Pressable 
+        <Tap 
           accessibilityRole="button"
           onPress={handleAction} 
           style={({ pressed }) => [
@@ -612,14 +717,14 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
           ]}
         >
           <Text style={[styles.buttonText, (mode === 'rest' || isPaused) && { color: colors.text }]}>
-            {mode === 'prepare' ? 'Hazırlığı Atla (Başla)' : mode === 'rest' ? 'Dinlenmeyi Atla' : (currentSet < totalSets ? 'Seti Bitir & Dinlen' : 'Egzersizi Bitir')}
+            {mode === 'prepare' ? 'Hazırlığı Atla (Başla)' : mode === 'rest' ? 'Dinlenmeyi Atla' : timed ? (currentSet < totalSets ? 'Raundu Erken Bitir' : 'Egzersizi Bitir') : (currentSet < totalSets ? 'Seti Bitir & Dinlen' : 'Egzersizi Bitir')}
           </Text>
           <MaterialCommunityIcons name={mode === 'prepare' || mode === 'rest' ? "skip-next" : "arrow-right"} size={24} color={mode === 'rest' || isPaused ? colors.text : '#FFF'} />
-        </Pressable>
+        </Tap>
         {!isLastExercise && (
-          <Pressable accessibilityRole="button" onPress={() => handleNextExercise()} style={({ pressed }) => [styles.skipExerciseBtn, pressed && { opacity: 0.6 }]}>
+          <Tap accessibilityRole="button" onPress={() => handleNextExercise()} style={({ pressed }) => [styles.skipExerciseBtn, pressed && { opacity: 0.6 }]}>
             <Text style={styles.skipExerciseText}>Bu Egzersizi Komple Atla</Text>
-          </Pressable>
+          </Tap>
         )}
       </View>
       </KeyboardAvoidingView>
@@ -639,6 +744,7 @@ const getStyles = (colors) => StyleSheet.create({
   setInputGroup: { alignItems: 'center', gap: 6, minWidth: 120 },
   setInputLabel: { color: colors.muted, fontSize: 14, fontWeight: '600' },
   setInput: { minWidth: 96, minHeight: 48, textAlign: 'center', fontSize: 22, fontWeight: 'bold', color: colors.text, backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.sm },
+  sideLabel: { color: colors.red, fontSize: 13, fontWeight: '800', letterSpacing: 1.5, textAlign: 'center', marginTop: spacing.sm },
   setError: { color: colors.red, textAlign: 'center', marginTop: spacing.sm },
   fadeGroup: { alignItems: 'center', gap: spacing.sm },
   pauseWrapper: { marginVertical: spacing.lg, zIndex: 10 },
@@ -668,6 +774,8 @@ const getStyles = (colors) => StyleSheet.create({
   
   bottomBar: { padding: spacing.md, borderTopWidth: 1, borderTopColor: colors.border, gap: spacing.md },
   actionButton: { flexDirection: 'row', backgroundColor: colors.red, paddingVertical: 18, borderRadius: 50, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  exitButton: { minHeight: 60, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
+  exitButtonText: { color: colors.text, fontSize: 16, fontWeight: '800' },
   actionButtonRest: { backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border, borderRadius: 50 },
   buttonText: { color: '#FFF', fontSize: 18, fontWeight: 'bold' },
   skipExerciseBtn: { alignItems: 'center', paddingVertical: 8 },
@@ -681,12 +789,13 @@ const getStyles = (colors) => StyleSheet.create({
   statsBox: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, width: '100%', ...shadows.card },
   statItem: { flex: 1, alignItems: 'center', gap: 6 },
   statDivider: { width: 1, backgroundColor: colors.border },
-  statLabel: { color: colors.muted, fontSize: 14, fontWeight: '600' },
+  statLabel: { color: colors.muted, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   statValue: { color: colors.text, fontSize: 24, fontWeight: 'bold' },
 
   recordsSection: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, ...shadows.card },
   recordsTitle: { ...typography.title, fontSize: 18, color: colors.text, marginBottom: 4 },
   recordsSubtitle: { ...typography.body, fontSize: 13, color: colors.muted, marginBottom: spacing.lg },
+  pointsNote: { ...typography.body, fontSize: 13, lineHeight: 18, color: colors.muted, textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.md, paddingHorizontal: spacing.md },
   recordRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
   recordExName: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '600', paddingRight: spacing.sm },
   recordInputWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surfaceRaised, paddingHorizontal: 12, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },

@@ -695,6 +695,77 @@ export const workoutCategories = [
     "programVersion": 2
   },
   {
+    "id": "mutlak-kuvvet-b",
+    "title": "Mutlak Kuvvet · B",
+    "goal": "Yerden kaldır. Kendini çek. Yükü taşı.",
+    "level": "Orta–İleri",
+    "duration": "45–60 dk",
+    "icon": "weight-lifter",
+    "tag": "KUVVET",
+    "accent": "#FF646C",
+    "equipment": "Barbell, barfiks barı ve ağırlık kemeri, iki ağır dambıl veya kettlebell",
+    "schedule": "Mutlak Kuvvet ile dönüşümlü, haftada 1–2 gün; ağır günler arasında 48–72 saat bırak. Squat ve ağır deadlift'i aynı güne koyma.",
+    "effort": "Ana kaldırışlarda 2 tekrar yedek; başarısız tekrar veya maksimum deneme yok.",
+    "progression": "Tüm setlerde tekrar aralığının üst sınırına temiz teknikle iki antrenman üst üste ulaşırsan en küçük ağırlık artışını yap. Farmer's Walk'ta önce mesafeyi dik duruşla tamamla, sonra ağırlığı artır.",
+    "warmup": "5–8 dk rahat bisiklet veya yürüyüş; ardından kalça ve omuz hareketleri. Deadlift için 2–3 hafif hazırlık seti yap. Hazırlık setleri çalışma setlerine dahil değildir.",
+    "cooldown": "3–5 dk rahat yürüyüş ve nefesini normale döndürme. İstersen ağrısız, hafif esneme ekle.",
+    "description": "Mutlak Kuvvet'in tamamlayıcı günü: ağır deadlift, ağırlıklı barfiks ve taşıma. Sıralama tablosundaki deadlift, barfiks ve Farmer's Walk rekorlarını bu programla kaydedersin. Temel kaldırış tekniği oturmuş kullanıcılar içindir. Keskin ağrı veya baş dönmesinde dur. Süre tahminleri ısınma, dinlenme ve geçişleri içerir.",
+    "exercises": [
+      {
+        "name": "Ağır Deadlift",
+        "sets": 3,
+        "reps": "3–5",
+        "rest": "180 sn",
+        "purpose": "Arka zincir kuvveti",
+        "description": "Bar ayak ortasının üstünde dursun. Gövdeni sabitle; kalça ve omuzlar birlikte kalksın. Barı bacaklarına yakın tut ve her tekrarda kontrollü indir. Kayıtta bardaki toplam ağırlığı yaz.",
+        "id": "mutlak-kuvvet-b-1",
+        "usesWeight": true
+      },
+      {
+        "name": "Ağırlıklı Barfiks (Pull-up)",
+        "sets": 3,
+        "reps": "4–6",
+        "rest": "150 sn",
+        "purpose": "Dikey çekiş kuvveti",
+        "description": "Ağırlığı kemerle bağla. Tam asılı başla, göğsünü bara doğru çek ve kontrollü in. Ağırlıksız 8 temiz tekrar yapamıyorsan ağırlıksız çalış. Kayıtta yalnızca eklediğin ağırlığı yaz.",
+        "id": "mutlak-kuvvet-b-2",
+        "usesWeight": true
+      },
+      {
+        "name": "Oturarak Dambıl Omuz Press",
+        "sets": 2,
+        "reps": "6–8",
+        "rest": "120 sn",
+        "purpose": "Dikey itiş",
+        "description": "Belini aşırı çukurlaştırmadan dambılları yukarı it. Ağrısız aralıkta çalış; gerektiğinde makine omuz press seç.",
+        "id": "mutlak-kuvvet-b-3",
+        "usesWeight": true
+      },
+      {
+        "name": "Farmer’s Walk (Çift El)",
+        "sets": 3,
+        "reps": "30 m",
+        "rest": "120 sn",
+        "purpose": "Kavrama ve gövde dayanıklılığı",
+        "description": "İki eline eşit ağırlık al. Dik dur, omuzlarını aşağıda tut ve kısa, kontrollü adımlarla yürü. Kayıtta tek elindeki ağırlığı yaz.",
+        "id": "mutlak-kuvvet-b-4",
+        "usesWeight": true
+      },
+      {
+        "name": "Dead Bug",
+        "sets": 2,
+        "reps": "6–8 / taraf",
+        "rest": "45 sn",
+        "purpose": "Gövde kontrolü",
+        "description": "Sırtüstü yat. Karşı kol ve bacağı yavaşça uzatırken belinin pozisyonunu koru. Her iki tarafı tamamlamak bir settir.",
+        "id": "mutlak-kuvvet-b-5",
+        "usesWeight": false
+      }
+    ],
+    "edition": "02",
+    "programVersion": 2
+  },
+  {
     "id": "patlayici-guc",
     "title": "Patlayıcı Güç",
     "goal": "Her tekrar hızlı. Her iniş kontrollü.",

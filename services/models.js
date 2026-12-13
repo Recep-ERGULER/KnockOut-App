@@ -35,6 +35,7 @@
  * @property {number} weight
  * @property {number} seconds
  * @property {'round' | 'strength'} type
+ * @property {number} [meters] mesafeli harekette ("30 m") setin mesafesi
  */
 
 /**
@@ -46,6 +47,8 @@
  * @property {number} duration saniye
  * @property {Object<string, number | string>} weights
  * @property {SetRecord[]} [sets]
+ * @property {number} [plannedSets] programın planlanan toplam seti (puan hesabı için)
+ * @property {number} [weeklyGoal] kaydedildiği andaki haftalık hedef (plan gün sayısı; haftalık bonus için)
  * @property {boolean} [deleted]
  * @property {boolean} [legacy]
  */
@@ -56,9 +59,11 @@
  * @property {string} [email]
  * @property {string} [weight]
  * @property {string} [height]
+ * @property {string} [age]
  * @property {boolean} [isPublic]
  * @property {Object<string, number>} [prs] gösterilen (hesaplanmış) rekorlar
  * @property {Object<string, number>} [manualPrs] elle girilen rekorlar
+ * @property {Object<string, number>} [workoutPrs] yalnızca antrenmanlardan gelen rekorlar (liderlik tablosu bunları kullanır)
  * @property {Object<string, string>} [prResetAt] hareket adı → ISO tarih; bu tarihe kadarki antrenmanlar o rekoru etkilemez
  * @property {{ totalWorkouts: number, totalWeight: number }} [stats]
  */
@@ -98,6 +103,7 @@
  * @property {boolean} cloudReady
  * @property {boolean} migrationDone
  * @property {boolean} legacyHistoryAvailable
+ * @property {{ workouts?: number, programs?: number }} [syncCursor] son okunan bulut değişikliği (ms)
  */
 
 export {};

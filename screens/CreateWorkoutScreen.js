@@ -131,6 +131,13 @@ export default function CreateWorkoutScreen({ navigation }) {
         }))
       };
 
+      // Hangi hareketin hatalı olduğunu söyle: kullanıcı neyi düzelteceğini bilsin.
+      const badIndex = newWorkout.exercises.findIndex(ex => !validProgram({ title: newWorkout.title, exercises: [ex] }));
+      if (badIndex >= 0) {
+        const bad = newWorkout.exercises[badIndex];
+        showNotice('Değerleri kontrol et', `${badIndex + 1}. hareket (${bad.name}): set 1–30 olmalı. Tekrar "10", "8–12", "6–8 / taraf" veya "30 m" gibi yazılabilir; süre "60 sn" ya da "2 dk" (en fazla 60 dk). Dinlenme 0–1800 sn.`);
+        return;
+      }
       if (!validProgram(newWorkout)) {
         showNotice('Değerleri kontrol et', 'Ad en fazla 100 karakter, program en fazla 50 hareket olmalı. Set 1–30, tekrar 1–200 veya artan aralık; raunt en fazla 60 dk, dinlenme 0–1800 sn olmalı.');
         return;

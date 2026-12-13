@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 // theme/theme.js
 export const darkColors = {
   background: '#121214', surface: '#1B1B1F', surfaceRaised: '#25252B', border: '#2F2F36',
@@ -11,7 +12,9 @@ export const lightColors = {
 
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 };
 export const radius = { sm: 8, md: 14, pill: 999 };
-export const shadows = { card: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 5, elevation: 3 } };
+// Android'de elevation gölgesi sekme geçişindeki solma animasyonuna uymuyor (kartların
+// arkasında gri kutular beliriyor), bu yüzden orada gölge yerine kartların çerçevesi yeterli.
+export const shadows = { card: Platform.OS === 'android' ? {} : { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 5 } };
 
 export const typography = {
   display: { fontSize: 34, fontWeight: '900', fontStyle: 'italic', letterSpacing: -0.5 },

@@ -33,3 +33,9 @@ export async function writeDraft(uid, payload) {
   if (payload === null) await db.runAsync('DELETE FROM drafts WHERE uid = ?', uid);
   else await db.runAsync('INSERT INTO drafts (uid, payload) VALUES (?, ?) ON CONFLICT(uid) DO UPDATE SET payload = excluded.payload', uid, payload);
 }
+/** Hesap silinince bu cihazdaki kaydı ve yarım antrenmanı kaldırır. @param {string} uid @returns {Promise<void>} */
+export async function deleteLocalAccount(uid) {
+  const db = await database();
+  await db.runAsync('DELETE FROM accounts WHERE uid = ?', uid);
+  await db.runAsync('DELETE FROM drafts WHERE uid = ?', uid);
+}

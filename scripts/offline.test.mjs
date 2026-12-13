@@ -9,17 +9,28 @@ const root = path.resolve(import.meta.dirname, '..');
 const plain = value => JSON.parse(JSON.stringify(value));
 function fixture() {
   const disk = new Map(), drafts = new Map(), legacy = new Map(), cloud = new Map(), modules = new Map();
-  const auth = { currentUser: { uid: 'alice' } };
-  const control = { failWrite: false, failDisk: false, afterWrite: null };
+  const auth = { currentUser: { uid: 'alice', emailVerified: true, isAnonymous: false } };
+  const control = { failWrite: false, failDisk: false, afterWrite: null, clock: 1000, reads: [] };
   const snapshot = key => ({ id: key.split('/').at(-1), exists: () => cloud.has(key), data: () => cloud.has(key) ? plain(cloud.get(key)) : undefined });
   const firestore = {
     doc: (base, ...parts) => [typeof base === 'string' ? base : '', ...parts].filter(Boolean).join('/'),
     collection: (base, name) => `${base}/${name}`,
     getDoc: async key => snapshot(key),
-    getDocs: async key => ({ docs: [...cloud.keys()].filter(k => k.startsWith(`${key}/`) && k.split('/').length === key.split('/').length + 1).map(snapshot) }),
+    getDocs: async ref => {
+      const key = typeof ref === 'string' ? ref : ref.ref;
+      control.reads.push(key);
+      const docs = [...cloud.keys()].filter(k => k.startsWith(`${key}/`) && k.split('/').length === key.split('/').length + 1).map(snapshot);
+      return { docs: typeof ref === 'string' ? docs : docs.filter(d => (d.data().updatedAt || 0) > ref.after) };
+    },
+    query: (ref, condition) => ({ ref, after: condition.value }),
+    where: (field, op, value) => ({ field, op, value }),
+    Timestamp: { fromMillis: ms => ms },
+    serverTimestamp: () => '__server_time__',
     setDoc: async (key, value) => {
       if (control.failWrite) throw Error('offline');
-      cloud.set(key, plain(value));
+      const stored = plain(value);
+      if (stored.updatedAt === '__server_time__') stored.updatedAt = ++control.clock;
+      cloud.set(key, stored);
       if (control.afterWrite) { const callback = control.afterWrite; control.afterWrite = null; await callback(); }
     },
     runTransaction: async (_, callback) => {
@@ -96,12 +107,28 @@ test('new deletion during upload retains its newer outbox version', async () => 
   assert.equal(f.cloud.get('users/alice/workouts/one').deleted, true);
   assert.equal(f.cloud.get('users/alice').stats.totalWorkouts, 0);
 });
-test('privacy publishes only allowlisted data and background sync cannot opt back in', async () => {
-  const f = fixture(); await f.store.saveProfile('alice', { displayName: ' Ada ', email: 'secret@example.com', prs: { Squat: 90, secret: 123 } });
+test('unverified accounts never publish to the leaderboard', async () => {
+  const f = fixture(); f.auth.currentUser.emailVerified = false;
+  await f.store.saveProfile('alice', { displayName: 'Ada', prs: { Squat: 90 } });
   await f.sync.confirmPrivacy('alice', true);
-  assert.deepEqual(f.cloud.get('leaderboard/alice'), { displayName: 'Ada', prs: { squat: 90 } });
+  assert.equal(f.cloud.has('leaderboard/alice'), false);
+});
+test('offensive display names are not published', async () => {
+  const f = fixture();
+  await f.store.saveProfile('alice', { displayName: 'orospu', prs: { Squat: 90 } });
+  await f.sync.confirmPrivacy('alice', true);
+  assert.equal(f.cloud.get('leaderboard/alice').displayName, 'İsimsiz Savaşçı');
+});
+test('privacy publishes only allowlisted workout records and background sync cannot opt back in', async () => {
+  const f = fixture();
+  await f.store.saveWorkout('alice', workout('one'));
+  // Elle girilen rekor (deadlift) profilde kalır, tabloya gitmez; antrenmandaki squat gider.
+  await f.store.saveProfile('alice', { displayName: ' Ada ', email: 'secret@example.com', prs: { 'Ağır Deadlift': 250, secret: 123 } });
+  await f.sync.confirmPrivacy('alice', true);
+  assert.deepEqual(f.cloud.get('leaderboard/alice'), { displayName: 'Ada', prs: { squat: 100 } });
+  assert.equal((await f.store.getAccount('alice')).profile.prs['Ağır Deadlift'], 250);
   await f.sync.confirmPrivacy('alice', false);
-  await f.store.saveWorkout('alice', workout('one')); await f.sync.syncAccount('alice');
+  await f.store.saveWorkout('alice', workout('two')); await f.sync.syncAccount('alice');
   assert.equal(f.cloud.has('leaderboard/alice'), false);
   assert.equal(f.cloud.get('users/alice').isPublic, false);
 });
@@ -157,14 +184,56 @@ test('manual record replaces earlier workouts, later workouts can raise it, zero
 });
 test('leaderboard counts the program spelling of bench press', () => {
   const { utils } = fixture();
-  const entry = utils.publicLeaderboardEntry({ isPublic: true, displayName: 'Ada', prs: { 'Bench Press / Floor Press': 70, Squat: 100 } });
+  const entry = utils.publicLeaderboardEntry({ isPublic: true, displayName: 'Ada', workoutPrs: { 'Bench Press / Floor Press': 70, Squat: 100 } });
   assert.deepEqual(plain(entry.prs), { squat: 100, bench_press: 70 });
 });
-test('bench press alias points at a real program exercise', () => {
+test('leaderboard ignores manual records and values above the body-weight cap', () => {
+  const { utils, logic } = fixture();
+  assert.deepEqual(plain(utils.publicLeaderboardEntry({ isPublic: true, displayName: 'Ada', prs: { Squat: 300 } }).prs), {});
+  // 50 kg: squat en fazla 200, bench en fazla 150, ağırlıklı barfiks en fazla 75.
+  const light = { isPublic: true, displayName: 'Ada', weight: '50', workoutPrs: { Squat: 250, 'Bench Press / Floor Press': 150, 'Ağırlıklı Barfiks (Pull-up)': 80 } };
+  assert.deepEqual(plain(utils.publicLeaderboardEntry(light).prs), { bench_press: 150 });
+  assert.equal(utils.leaderboardStatus(light, 'Squat').status, 'cap');
+  // Kilo yoksa 100 kg esas alınır: 400 kg squat sınırda, 401 değil.
+  assert.equal(utils.leaderboardValue({ workoutPrs: { Squat: 400 } }, 'Squat'), 400);
+  assert.equal(utils.leaderboardValue({ workoutPrs: { Squat: 401 } }, 'Squat'), 0);
+  assert.equal(utils.leaderboardStatus({ prs: { Squat: 120 }, workoutPrs: { Squat: 100 } }, 'Squat').status, 'manual');
+  // Antrenman rekorları elle girilen değeri içermez.
+  const profile = logic.deriveProfile({ manualPrs: { Squat: 300 } }, [workout('one')]);
+  assert.equal(profile.prs.Squat, 300);
+  assert.equal(profile.workoutPrs.Squat, 100);
+});
+test('day records typed on the finish screen stay personal; only logged sets reach the leaderboard', () => {
+  const { logic, utils } = fixture();
+  // Hiç set yokken "Günün Rekorları"na 180 kg yazılırsa kişisel rekor olur, tablo rekoru olmaz.
+  const typedOnly = { ...workout('typed'), weights: { Squat: 180 }, sets: [] };
+  // Sette 100 kg varken günün rekoruna 150 yazılırsa tablo yine setteki 100'ü kullanır.
+  const raised = { ...workout('raised'), weights: { Squat: 150 } };
+  // Raunt ve tekrarsız set tablo rekoru sayılmaz.
+  const odd = { ...workout('odd'), weights: {}, sets: [
+    { exerciseId: 'dl', name: 'Ağır Deadlift', set: 1, reps: 0, weight: 200, seconds: 0, type: 'strength' },
+    { exerciseId: 'dl', name: 'Ağır Deadlift', set: 2, reps: 0, weight: 220, seconds: 60, type: 'round' },
+  ] };
+  const profile = logic.deriveProfile({}, [typedOnly, raised, odd]);
+  assert.equal(profile.prs.Squat, 180);
+  assert.equal(profile.workoutPrs.Squat, 100);
+  assert.equal(profile.workoutPrs['Ağır Deadlift'], undefined);
+  assert.deepEqual(plain(utils.publicLeaderboardEntry({ ...profile, isPublic: true, displayName: 'Ada' }).prs), { squat: 100 });
+  // Setteki ağırlık kişisel rekoru da en az o kadar yapar.
+  assert.equal(logic.deriveProfile({}, [{ ...workout('low'), weights: { Squat: 80 } }]).prs.Squat, 100);
+});
+test('every leaderboard exercise can be logged from a program', () => {
   const source = fs.readFileSync(path.join(root, 'data/workouts.js'), 'utf8');
   const { utils } = fixture();
-  assert.ok(source.includes('"name": "Squat"'));
-  assert.ok(utils.LEADERBOARD_ALIASES['Bench Press - Floor Press'].every(name => source.includes(`"name": "${name}"`)));
+  for (const name of utils.LEADERBOARD_EXERCISES) assert.ok(source.includes(`"name": "${name}"`), name);
+  assert.deepEqual([...utils.LEADERBOARD_ALIASES['Bench Press / Floor Press']], ['Bench Press - Floor Press']);
+});
+test('custom programs accept every library rep format', () => {
+  const { logic } = fixture();
+  for (const reps of ['10', '8–12', '6–8 / taraf', '8–10 / bacak', '4 / taraf', '30 m']) assert.equal(logic.validRepsText(reps), true, reps);
+  for (const reps of ['12–8', '0', 'abc', '201']) assert.equal(logic.validRepsText(reps), false, reps);
+  assert.equal(logic.roundSeconds({ reps: '20 sn / taraf' }), 40);
+  assert.equal(logic.targetReps('30 m'), 0);
 });
 test('runnable program check rejects malformed programs', () => {
   const { logic } = fixture();
@@ -193,4 +262,22 @@ test('a draft stored by an older version inside the account is still resumable, 
   assert.equal((await f.store.getAccount('alice')).draft.id, 'old');
   await f.store.saveDraft('alice', null);
   assert.equal((await f.store.getAccount('alice')).draft, null);
+});
+
+test('sync reads only changed records after the first full read', async () => {
+  const f = fixture();
+  await f.store.saveWorkout('alice', workout('one'));
+  await f.sync.syncAccount('alice');
+  assert.equal(typeof f.cloud.get('users/alice/workouts/one').updatedAt, 'number');
+  const local = await f.store.getAccount('alice');
+  assert.ok(local.syncCursor.workouts >= 1);
+  assert.equal('updatedAt' in local.workouts[0], false);
+  // Başka bir cihaz yeni antrenman ekler; sonraki senkron yalnızca onu getirir.
+  f.cloud.set('users/alice/workouts/two', { ...workout('two'), updatedAt: ++f.control.clock + 100 });
+  f.control.reads.length = 0;
+  await f.sync.syncAccount('alice');
+  const after = await f.store.getAccount('alice');
+  assert.equal(after.workouts.map(w => w.id).sort().join(','), 'one,two');
+  assert.equal(after.profile.stats.totalWorkouts, 2);
+  assert.equal(f.cloud.get('users/alice').stats.totalWorkouts, 2);
 });

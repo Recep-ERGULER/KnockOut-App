@@ -26,10 +26,14 @@ function Routes() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
     <StatusBar style={isDarkMode ? 'light' : 'dark'} />
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
-      <Stack.Protected guard={!user}>
+      {/* redirectTo açıkça verilir. Verilmezse Expo Router korunan ekranı "/" adresine
+          yönlendirir; "/" hem index.js'e hem (tabs)/index.js'e uyduğu için çıkışta
+          kullanıcı (tabs) içindeyken yine korunan (tabs)'a düşer ve sonsuz döngü oluşur
+          ("Maximum update depth exceeded"). */}
+      <Stack.Protected guard={!user} redirectTo="/(tabs)">
         <Stack.Screen name="welcome" /><Stack.Screen name="login" />
       </Stack.Protected>
-      <Stack.Protected guard={!!user}>
+      <Stack.Protected guard={!!user} redirectTo="/welcome">
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="workout-detail" options={{
           animation: Platform.OS === 'ios' ? 'simple_push' : 'fade',
@@ -38,7 +42,10 @@ function Routes() {
         }} />
         <Stack.Screen name="active-workout" /><Stack.Screen name="create-workout" />
         <Stack.Screen name="leaderboard" /><Stack.Screen name="faq" />
+        <Stack.Screen name="create-account" options={{ presentation: 'modal' }} />
       </Stack.Protected>
+      {/* Gizlilik ve koşullar: oturum açmadan da (kayıt ekranından) açılabilir. */}
+      <Stack.Screen name="legal" />
       <Stack.Screen name="index" />
     </Stack>
     </View>

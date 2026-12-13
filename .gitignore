@@ -30,9 +30,38 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files (Firebase ayarları burada; repoya gitmez, örnek dosya gider)
 .env
-.env*.local
+.env.*
+!.env.example
+
+# Firebase / Google kimlik dosyaları ve servis hesabı anahtarları
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+.firebase/
+.firebaserc.local
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Yedekler ve Claude çıktıları (yalnızca bu bilgisayarda kalır)
+Claude outputs/
+*.bak
+*.backup
+*.tar
+*.tar.gz
+*.zip
+*.yedek*
+*-yedek*
+*.kullanilmayan.*
+
+# EAS ile bilgisayarda alınan derlemeler
+*.apk
+*.aab
+*.ipa
 
 # typescript
 *.tsbuildinfo

@@ -1,4 +1,4 @@
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, onIdTokenChanged, signOut } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import * as Network from 'expo-network';
@@ -17,6 +17,10 @@ import { syncAccount } from '../services/sync';
  * @property {string} syncError
  * @property {() => Promise<boolean>} retrySync true: aktarım başarılı
  * @property {string} localError
+ * @property {boolean} isGuest Anonim (misafir) oturum
+ * @property {() => void} refreshUser Misafir hesaba bağlandıktan sonra ekranları yeniler
+ * @property {boolean} needsVerification E-postalı hesap ama e-posta henüz doğrulanmadı
+ * @property {() => Promise<boolean>} checkVerification Kullanıcıyı yeniler; true: e-posta doğrulandı
  */
 
 /** @type {import('react').Context<AccountContextValue | null>} */
@@ -27,7 +31,8 @@ const MAX_DELAY_MS = 300000;
 const RECONNECT_DELAY_MS = 1500;
 
 /** @param {{ isConnected?: boolean, isInternetReachable?: boolean } | null | undefined} state */
-const isOnline = state => state?.isConnected !== false && state?.isInternetReachable !== false;
+// isInternetReachable kullanılmaz: Android'de internet varken de false dönebiliyor ve eşitlemeyi durduruyordu.
+const isOnline = state => state?.isConnected !== false;
 
 /** @param {{ children: import('react').ReactNode }} props */
 export function AccountProvider({ children }) {
@@ -38,6 +43,49 @@ export function AccountProvider({ children }) {
   const [syncError, setSyncError] = useState('');
   const [syncing, setSyncing] = useState(false);
   useEffect(() => onAuthStateChanged(auth, current => { setUser(current); setReady(true); }), []);
+  // Misafir hesaba bağlandığında Firebase aynı User nesnesini değiştirir; onAuthStateChanged
+  // tetiklenmez. Token değişince sayaç artırılır, isGuest ve e-posta yeniden okunur.
+  const [, setAuthVersion] = useState(0);
+  const refreshUser = useCallback(() => setAuthVersion(v => v + 1), []);
+  useEffect(() => onIdTokenChanged(auth, () => refreshUser()), [refreshUser]);
+  const isGuest = !!user?.isAnonymous;
+  const needsVerification = !!user && !user.isAnonymous && !user.emailVerified;
+  // Doğrulama bağlantısına tıklandıktan sonra: kullanıcıyı yenile ve token'ı zorla yenile ki
+  // Firestore kuralları da email_verified=true görsün.
+  const checkVerification = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    try { await current.reload(); if (current.emailVerified) await current.getIdToken(true); } catch { /* çevrimdışı olabilir */ }
+    refreshUser();
+    return !!auth.currentUser?.emailVerified;
+  }, [refreshUser]);
+  // Hesap Firebase Console'dan silinir ya da devre dışı bırakılırsa Firebase oturumu hemen kapatmaz;
+  // eski token en fazla 1 saat geçerli kalır. Açılışta ve uygulama her öne geldiğinde hesabı
+  // sunucuya sorarız; hesap yoksa oturum kapatılır ve kullanıcı karşılama ekranına döner.
+  // İnternet yoksa hiçbir şey yapılmaz.
+  const signedInUid = user?.uid;
+  useEffect(() => {
+    if (!signedInUid) return;
+    const verifyAccount = async () => {
+      const current = auth.currentUser;
+      if (!current || current.uid !== signedInUid) return;
+      try { await current.reload(); }
+      catch (error) {
+        const code = /** @type {{ code?: string }} */ (error).code;
+        if (code === 'auth/user-not-found' || code === 'auth/user-disabled' || code === 'auth/user-token-expired' || code === 'auth/invalid-user-token')
+          await signOut(auth).catch(() => {});
+      }
+    };
+    void verifyAccount();
+    const sub = AppState.addEventListener('change', value => { if (value === 'active') void verifyAccount(); });
+    return () => sub.remove();
+  }, [signedInUid]);
+  // Uygulama öne geldiğinde (ör. e-postadaki bağlantıdan dönünce) kendiliğinden kontrol et.
+  useEffect(() => {
+    if (!needsVerification) return;
+    const sub = AppState.addEventListener('change', value => { if (value === 'active') void checkVerification(); });
+    return () => sub.remove();
+  }, [needsVerification, checkVerification]);
   const uid = user?.uid;
   const account = loaded?.uid === uid ? loaded?.account ?? null : null;
   const retrySync = useCallback(async () => {
@@ -113,7 +161,7 @@ export function AccountProvider({ children }) {
     });
     return () => { alive = false; clearTimeout(timeout); clearTimeout(reconnectTimer); appState.remove(); network.remove(); };
   }, [uid, retrySync]);
-  return <Context.Provider value={{ user, account, ready, syncing, syncError, retrySync, localError }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ user, account, ready, syncing, syncError, retrySync, localError, isGuest, refreshUser, needsVerification, checkVerification }}>{children}</Context.Provider>;
 }
 /** @returns {AccountContextValue} */
 export function useAccount() {

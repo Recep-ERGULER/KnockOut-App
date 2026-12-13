@@ -1,6 +1,6 @@
 // theme/ThemeContext.js
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Platform, StyleSheet, View } from 'react-native';
+import { Appearance, Image, Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { captureScreen, releaseScreen } from './snapshot';
@@ -21,8 +21,17 @@ const TOGGLE_SETTLE_MS = 200;
 const SNAPSHOT_TIMEOUT_MS = 600;
 const WEB_TRANSITION_CSS = '*{transition:background-color 260ms ease,border-color 260ms ease,color 260ms ease !important}';
 
+/** @typedef {'system' | 'light' | 'dark'} ThemeMode */
+// Telefon "açık" demedikçe koyu tema: uygulamanın varsayılanı koyudur.
+const systemIsDark = (/** @type {string | null | undefined} */ scheme = Appearance.getColorScheme()) => scheme !== 'light';
+
 export const ThemeProvider = ({ children }) => {
-  const [isDarkMode, setDark] = useState(true);
+  // Varsayılan: telefonun sistem ayarı. Kullanıcı Ayarlar'dan Açık/Koyu seçerse o geçerli olur.
+  const [themeMode, setThemeModeState] = useState(/** @type {ThemeMode} */ ('system'));
+  const [isDarkMode, setDark] = useState(() => systemIsDark());
+  const scheme = useColorScheme();
+  // Son istenen tema; aynı temaya ikinci kez geçiş başlatılmaz.
+  const target = useRef(isDarkMode);
   const [snapshot, setSnapshot] = useState(/** @type {{ uri: string, dark: boolean } | null} */ (null));
   const reduceMotion = useReducedMotion();
   const rootRef = useRef(null);
@@ -37,7 +46,10 @@ export const ThemeProvider = ({ children }) => {
     let active = true;
     const pending = timers.current;
     AsyncStorage.getItem('@theme').then(value => {
-      if (active && !hasSelectedTheme.current && value) setDark(value === 'dark');
+      if (!active || hasSelectedTheme.current || (value !== 'dark' && value !== 'light')) return;
+      setThemeModeState(value);
+      target.current = value === 'dark';
+      setDark(value === 'dark');
     }).catch(() => {});
     return () => { active = false; pending.forEach(clearTimeout); };
   }, []);
@@ -87,16 +99,32 @@ export const ThemeProvider = ({ children }) => {
     }, CROSSFADE_MS + 40));
   }, [snapshot, isDarkMode, fade, switchTheme]);
 
-  const setIsDarkMode = useCallback(value => {
-    hasSelectedTheme.current = true;
+  /** @param {boolean} value */
+  const applyDark = useCallback(value => {
+    if (target.current === value) return;
+    target.current = value;
     void switchTheme(value);
-    // Serialize writes so rapid toggles preserve the last choice.
-    const save = pendingSave.current.then(() => AsyncStorage.setItem('@theme', value ? 'dark' : 'light'));
+  }, [switchTheme]);
+
+  // Sistem modunda telefonun teması değişince uygulama da geçer.
+  useEffect(() => {
+    if (themeMode === 'system') applyDark(systemIsDark(scheme));
+  }, [themeMode, scheme, applyDark]);
+
+  /** @param {ThemeMode} mode */
+  const setThemeMode = useCallback(mode => {
+    hasSelectedTheme.current = true;
+    setThemeModeState(mode);
+    applyDark(mode === 'system' ? systemIsDark() : mode === 'dark');
+    // Serialize writes so rapid taps preserve the last choice.
+    const save = pendingSave.current.then(() => AsyncStorage.setItem('@theme', mode));
     pendingSave.current = save.catch(() => {});
     return save;
-  }, [switchTheme]);
+  }, [applyDark]);
+  /** @param {boolean} value */
+  const setIsDarkMode = useCallback(value => setThemeMode(value ? 'dark' : 'light'), [setThemeMode]);
   const colors = isDarkMode ? darkColors : lightColors;
-  const value = useMemo(() => ({ isDarkMode, setIsDarkMode, colors }), [isDarkMode, setIsDarkMode, colors]);
+  const value = useMemo(() => ({ isDarkMode, setIsDarkMode, themeMode, setThemeMode, colors }), [isDarkMode, setIsDarkMode, themeMode, setThemeMode, colors]);
   const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.get() }));
 
   return (

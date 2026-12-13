@@ -1,16 +1,20 @@
 // screens/ProfileScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useAccount } from '../components/AccountProvider';
-import { useDialog } from '../components/DialogProvider';
-import { saveProfile } from '../services/localStore';
-import { confirmPrivacy } from '../services/sync';
+import { useNetworkState } from 'expo-network';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LineChart } from 'react-native-gifted-charts';
-import { useNetworkState } from 'expo-network';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAccount } from '../components/AccountProvider';
+import { useDialog } from '../components/DialogProvider';
+import GuestGate from '../components/GuestGate';
+import VerifyEmailCard from '../components/VerifyEmailCard';
 import { auth } from '../firebaseConfig';
-import { LEADERBOARD_EXERCISES, leaderboardRecord } from '../utils/leaderboard';
+import { saveProfile } from '../services/localStore';
+import { confirmPrivacy } from '../services/sync';
+import { canonicalLeaderboardExercise, LEADERBOARD_EXERCISES, leaderboardRecord, leaderboardStatus } from '../utils/leaderboard';
+import { validAge, validBodyWeight, validHeight, validName } from '../utils/onboardingPlan';
+import { isOffensiveName } from '../utils/nameFilter';
 
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -29,7 +33,7 @@ export default function ProfileScreen({ navigation }) {
   const { colors } = useTheme();
   const styles = getStyles(colors);
 
-  const { account, retrySync } = useAccount();
+  const { account, retrySync, isGuest, needsVerification } = useAccount();
   const alert = useDialog();
   const userData = account?.profile || {};
   const loading = !account;
@@ -41,7 +45,9 @@ export default function ProfileScreen({ navigation }) {
   const [pendingPublic, setPendingPublic] = useState(/** @type {boolean | null} */ (null));
   const shownPublic = pendingPublic ?? isPublic;
   const network = useNetworkState();
-  const offline = network.isConnected === false || network.isInternetReachable === false;
+  // Yalnızca bağlantı tamamen yoksa çevrimdışı say. Android'de isInternetReachable, internet çalışırken
+  // bile (bazı operatörler, VPN, özel DNS, paylaşılan bağlantı) yanlışlıkla false dönebiliyor.
+  const offline = network.isConnected === false;
   // Once the saved profile shows the new value, stop overriding it (render-time update).
   if (pendingPublic !== null && !savingPrivacy && isPublic === pendingPublic) setPendingPublic(null);
 
@@ -50,6 +56,7 @@ export default function ProfileScreen({ navigation }) {
   const [editName, setEditName] = useState('');
   const [editWeight, setEditWeight] = useState('');
   const [editHeight, setEditHeight] = useState('');
+  const [editAge, setEditAge] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [isPrModalVisible, setIsPrModalVisible] = useState(false);
@@ -82,23 +89,29 @@ export default function ProfileScreen({ navigation }) {
       setPendingPublic(null);
       console.error("Gizlilik güncellenirken hata oluştu:", error);
       const permissionDenied = error?.code === 'permission-denied' || error?.code === 'firestore/permission-denied';
+      const unreachable = error?.code === 'unavailable' || error?.code === 'auth/network-request-failed';
       alert('Değişiklik kaydedilemedi', permissionDenied
         ? 'Sunucu bu değişikliğe izin vermedi. Firebase erişim kuralları kontrol edilmeli. Gizlilik ayarın değişmedi.'
-        : 'Gizlilik ayarın değişmedi. İnternet bağlantını kontrol edip tekrar dene.');
+        : unreachable ? 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene. Gizlilik ayarın değişmedi.'
+        : 'Gizlilik ayarın değişmedi. Tekrar dene.');
     }
     setSavingPrivacy(false);
   };
 
   const handleSaveProfile = async () => {
-  if (!editName.trim() || editName.trim().length > 100) {
-    alert('Adını kontrol et', 'Adın 1–100 karakter olmalı.'); return;
+  // Tanıtımla aynı kural: 2–40 karakter.
+  if (!validName(editName)) {
+    alert('Adını kontrol et', isOffensiveName(editName) ? 'Bu isim uygun değil. Liderlik tablosunda başkalarına görünebileceği için başka bir isim seç.' : 'Adın 2–40 karakter olmalı.'); return;
   }
-  if (editHeight.trim() && (!/^\d{2,3}$/.test(editHeight.trim()) || Number(editHeight) < 50 || Number(editHeight) > 250)) {
+  if (editHeight.trim() && !validHeight(editHeight.trim())) {
     alert('Boyunu kontrol et', 'Boyunu 50–250 cm arasında gir veya alanı boş bırak.'); return;
   }
-  if (!isValidWeight(editWeight)) {
-    setWeightError(WEIGHT_HINT);
-    return;
+  if (editAge.trim() && !validAge(editAge.trim())) {
+    alert('Yaşını kontrol et', 'Knockout 13 yaş ve üzeri içindir. Yaşını 13–90 arasında gir veya alanı boş bırak.'); return;
+  }
+  // Vücut ağırlığı: tanıtımla aynı kural (30–250 kg). Boş bırakılabilir.
+  if (editWeight.trim() && !validBodyWeight(editWeight.trim())) {
+    alert('Kilonu kontrol et', 'Kilonu 30–250 kg arasında gir veya alanı boş bırak.'); return;
   }
 
   setSaving(true);
@@ -113,6 +126,7 @@ export default function ProfileScreen({ navigation }) {
           displayName: editName.trim(),
           weight: editWeight,
           height: editHeight,
+          age: editAge.trim(),
         }
       );
 
@@ -173,21 +187,33 @@ export default function ProfileScreen({ navigation }) {
     );
   }
 
-  // Sıralama hareketlerinde henüz rekor yoksa elle eklenebilsin.
-  const renderMissingLeaderboardPrs = () => LEADERBOARD_EXERCISES
-    .filter(exercise => leaderboardRecord(userData?.prs, exercise) === 0)
-    .map(exercise => (
-      <View key={exercise} style={styles.prBox}>
-        <View style={styles.prLeft}>
-          <MaterialCommunityIcons name="trophy-outline" size={24} color={colors.muted} />
-          <Text style={styles.prExerciseName} numberOfLines={1}>{exercise.toUpperCase()}</Text>
+  // Sıralama hareketlerinin rekoru elle eklenmez: antrenmanda kaydedilen setlerden gelir.
+  // Henüz kaydı olmayan hareketler tek bir bilgi kartında listelenir.
+  const renderMissingLeaderboardPrs = () => {
+    const missing = LEADERBOARD_EXERCISES.filter(exercise => leaderboardRecord(userData?.prs, exercise) === 0);
+    if (missing.length === 0) return null;
+    return (
+      <View key="board-missing" style={styles.prBoardInfo}>
+        <MaterialCommunityIcons name="trophy-outline" size={22} color={colors.muted} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.prBoardInfoTitle}>Liderlik hareketleri</Text>
+          <Text style={styles.prBoardInfoText}>{missing.join(' · ')}</Text>
+          <Text style={styles.prBoardInfoText}>Bu hareketleri içeren bir antrenmanda setini ağırlığıyla kaydettiğinde rekorun burada ve liderlik tablosunda görünür.</Text>
         </View>
-        <TouchableOpacity onPress={() => openPrEditModal(exercise, '')} style={styles.prEditBtn}
-          accessibilityRole="button" accessibilityLabel={`${exercise} için rekor ekle`} hitSlop={8}>
-          <MaterialCommunityIcons name="plus" size={20} color={colors.red} />
-        </TouchableOpacity>
       </View>
-    ));
+    );
+  };
+
+  // Sıralama hareketlerinde rekorun tabloya gidip gitmediğini kısaca söyler.
+  const renderBoardStatus = (/** @type {string} */ name) => {
+    const exercise = canonicalLeaderboardExercise(name);
+    if (!exercise) return null;
+    const { status, value } = leaderboardStatus(userData, exercise);
+    const text = status === 'cap' ? 'Kilona göre çok yüksek · tabloya gönderilmez'
+      : status === 'manual' ? (value > 0 ? `Elle girildi · tabloda ${value} kg (antrenmandan)` : 'Elle girildi · tabloda görünmez')
+      : status === 'published' ? (userData.isPublic === true ? 'Liderlik tablosunda' : 'Paylaşım kapalı · tabloda görünmez') : '';
+    return text ? <Text style={styles.prBoardStatus} numberOfLines={2}>{text}</Text> : null;
+  };
 
   const renderPRs = () => {
     const prs = userData?.prs;
@@ -200,7 +226,10 @@ export default function ProfileScreen({ navigation }) {
       <View key={exercise} style={styles.prBox}>
         <View style={styles.prLeft}>
            <MaterialCommunityIcons name="crown" size={24} color={colors.red} />
-           <Text style={styles.prExerciseName} numberOfLines={1}>{exercise.toUpperCase()}</Text>
+           <View style={{ flex: 1 }}>
+             <Text style={styles.prExerciseName} numberOfLines={1}>{exercise.toUpperCase()}</Text>
+             {renderBoardStatus(exercise)}
+           </View>
         </View>
         <View style={styles.prRight}>
           <Text style={styles.prWeightText}>{weight} <Text style={styles.prUnit}>kg</Text></Text>
@@ -222,6 +251,7 @@ export default function ProfileScreen({ navigation }) {
           setEditName(userData?.displayName || '');
           setEditWeight(userData?.weight != null ? String(userData.weight) : '');
           setEditHeight(userData?.height != null ? String(userData.height) : '');
+          setEditAge(userData?.age != null ? String(userData.age) : '');
           setIsEditModalVisible(true);
         }} style={styles.editButtonIcon} accessibilityRole="button" accessibilityLabel="Profili düzenle">
           <MaterialCommunityIcons name="pencil" size={24} color={colors.red} />
@@ -235,8 +265,8 @@ export default function ProfileScreen({ navigation }) {
                 {userData?.displayName ? userData.displayName.charAt(0).toUpperCase() : 'B'}
               </Text>
             </View>
-            <Text style={styles.nameText}>{userData?.displayName || 'İsimsiz Savaşçı'}</Text>
-            <Text style={styles.emailText}>{userData?.email}</Text>
+            <Text style={styles.nameText}>{userData?.displayName || (isGuest ? 'Misafir Savaşçı' : 'İsimsiz Savaşçı')}</Text>
+            <Text style={styles.emailText}>{isGuest ? 'Misafir modu' : (auth.currentUser?.email || userData?.email)}</Text>
 
             <View style={styles.physicalStatsRow}>
                 <View style={styles.physicalStat}>
@@ -248,11 +278,22 @@ export default function ProfileScreen({ navigation }) {
                     <MaterialCommunityIcons name="weight-kilogram" size={20} color={colors.muted} />
                     <Text style={styles.physicalStatText}>{userData?.weight ? `${userData.weight} kg` : '--'}</Text>
                 </View>
+                <View style={styles.physicalStatDivider} />
+                <View style={styles.physicalStat}>
+                    <MaterialCommunityIcons name="cake-variant-outline" size={20} color={colors.muted} />
+                    <Text style={styles.physicalStatText}>{userData?.age ? `${userData.age} yaş` : '--'}</Text>
+                </View>
             </View>
           </View>
 
-          {/* LİDERLİK TABLOSU AYARLARI */}
-          <View style={styles.leaderboardCard}>
+          {needsVerification && <View style={{ marginHorizontal: spacing.lg, marginBottom: spacing.md }}><VerifyEmailCard /></View>}
+
+          {/* LİDERLİK TABLOSU AYARLARI (misafire kapalı) */}
+          {needsVerification ? null : isGuest ? <View style={{ marginHorizontal: spacing.lg, marginBottom: spacing.xl }}>
+            <GuestGate compact icon="trophy-outline" title="Liderlik tablosuna katıl"
+              body="Misafir modundasın. Rekorlarını paylaşmak ve sıralamayı görmek için hesap oluştur."
+              onCreate={() => navigation.navigate('CreateAccount')} />
+          </View> : <View style={styles.leaderboardCard}>
             <View style={styles.publicToggleRow}>
               <View style={{ flex: 1, paddingRight: 10 }}>
                 <Text style={styles.publicToggleTitle}>Rekorlarımı Herkese Aç</Text>
@@ -275,7 +316,7 @@ export default function ProfileScreen({ navigation }) {
               <MaterialCommunityIcons name="trophy-outline" size={22} color="#FFF" />
               <Text style={styles.leaderboardBtnText}>LİDERLİK TABLOSUNU GÖR</Text>
             </TouchableOpacity>
-          </View>
+          </View>}
 
           <ProgressPanel history={historyData} colors={colors} />
 
@@ -283,8 +324,9 @@ export default function ProfileScreen({ navigation }) {
           <View style={styles.prSection}>
               <View style={styles.sectionHeader}>
                   <MaterialCommunityIcons name="weight-lifter" size={24} color={colors.red} />
-                  <Text style={styles.sectionTitleText}>KİŞİSEL REKORLAR (1RM)</Text>
+                  <Text style={styles.sectionTitleText}>KİŞİSEL REKORLAR · EN AĞIR KALDIRIŞ</Text>
               </View>
+              <Text style={styles.prHint}>Liderlik tablosuna yalnızca antrenmanda kaydettiğin set ağırlıkları gider. Elle düzelttiğin rekorlar sadece profilinde görünür.</Text>
               {renderPRs()}
           </View>
       </ScrollView>
@@ -302,27 +344,31 @@ export default function ProfileScreen({ navigation }) {
 
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>İsim Soyisim</Text>
-              <TextInput style={styles.input} value={editName} onChangeText={setEditName} placeholder="Adınızı girin" placeholderTextColor={colors.muted} />
+              <TextInput style={styles.input} value={editName} onChangeText={text => setEditName(text.slice(0, 40))} maxLength={40} placeholder="Adın veya takma adın" placeholderTextColor={colors.muted} />
             </View>
 
             <View style={styles.rowInputs}>
               <View style={[styles.inputGroup, { flex: 1, marginRight: 10 }]}>
                 <Text style={styles.inputLabel}>Boy (cm)</Text>
-                <TextInput style={styles.input} value={editHeight} onChangeText={setEditHeight} keyboardType="numeric" placeholderTextColor={colors.muted} />
+                <TextInput style={styles.input} value={editHeight} onChangeText={text => setEditHeight(text.replace(/[^0-9]/g, '').slice(0, 3))} keyboardType="number-pad" maxLength={3} placeholder="50–250" placeholderTextColor={colors.muted} />
               </View>
               <View style={[styles.inputGroup, { flex: 1, marginLeft: 10 }]}>
                 <Text style={styles.inputLabel}>Kilo (kg)</Text>
                <TextInput
                     style={styles.input}
                     value={editWeight}
-                    onChangeText={value =>
-                      changeWeight(value, editWeight, setEditWeight)
-                    }
+                    onChangeText={value => setEditWeight(value.replace(/[^0-9]/g, '').slice(0, 3))}
                     maxLength={3}
                     keyboardType="number-pad"
+                    placeholder="30–250"
                     placeholderTextColor={colors.muted}
                   />
               </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Yaş</Text>
+              <TextInput style={styles.input} value={editAge} onChangeText={text => setEditAge(text.replace(/[^0-9]/g, '').slice(0, 2))} keyboardType="number-pad" maxLength={2} placeholderTextColor={colors.muted} />
             </View>
 
             {!!weightError && (
@@ -375,6 +421,7 @@ export default function ProfileScreen({ navigation }) {
             </Text>
             <Text style={{ color: colors.muted, marginTop: 6 }}>
               Girdiğin değer bu hareketin rekoru olur; daha önceki antrenmanlar onu geçersiz kılmaz. Rekoru kaldırmak için 0 gir.
+              {canonicalLeaderboardExercise(selectedPrExercise) ? ' Bu değer liderlik tablosuna gitmez; tablo antrenmanda kaydettiğin setlerden hesaplanır.' : ''}
             </Text>
             <TouchableOpacity style={styles.saveButton} onPress={handleSavePr} disabled={savingPr} accessibilityRole="button">
               {savingPr ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveButtonText}>KAYDET</Text>}
@@ -400,10 +447,10 @@ const getStyles = (colors) => StyleSheet.create({
   nameText: { ...typography.display, fontSize: 24, color: colors.text, marginBottom: 4 },
   emailText: { ...typography.body, fontSize: 14, color: colors.muted, marginBottom: spacing.lg },
 
-  physicalStatsRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.background, paddingVertical: spacing.sm, paddingHorizontal: spacing.xl, borderRadius: radius.pill, marginBottom: spacing.sm },
+  physicalStatsRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.background, paddingVertical: spacing.sm, paddingHorizontal: spacing.lg, borderRadius: radius.pill, marginBottom: spacing.sm },
   physicalStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   physicalStatText: { color: colors.text, fontWeight: 'bold' },
-  physicalStatDivider: { width: 1, height: 20, backgroundColor: colors.border, marginHorizontal: spacing.lg },
+  physicalStatDivider: { width: 1, height: 20, backgroundColor: colors.border, marginHorizontal: spacing.md },
 
   leaderboardCard: { backgroundColor: colors.surface, marginHorizontal: spacing.lg, marginBottom: spacing.xl, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
   publicToggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
@@ -428,7 +475,12 @@ const getStyles = (colors) => StyleSheet.create({
 
   prBox: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.background, padding: spacing.md, borderRadius: radius.sm, marginBottom: spacing.md, borderWidth: 1, borderColor: colors.border },
   prLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, paddingRight: 15 },
-  prExerciseName: { ...typography.body, fontSize: 16, color: colors.text, fontWeight: 'bold', flex: 1 },
+  prExerciseName: { ...typography.body, fontSize: 16, color: colors.text, fontWeight: 'bold' },
+  prBoardStatus: { color: colors.muted, fontSize: 12, marginTop: 2 },
+  prBoardInfo: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, padding: spacing.md, borderRadius: radius.sm, marginBottom: spacing.md, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, backgroundColor: colors.background },
+  prBoardInfoTitle: { color: colors.text, fontSize: 14, fontWeight: '700', marginBottom: 2 },
+  prBoardInfoText: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
+  prHint: { color: colors.muted, fontSize: 13, lineHeight: 18, marginBottom: spacing.md },
   prRight: { flexDirection: 'row', alignItems: 'center' },
   prWeightText: { ...typography.display, fontSize: 26, color: colors.red },
   prUnit: { fontSize: 14, color: colors.muted },
@@ -526,7 +578,7 @@ function ProgressPanel({ history, colors }) {
           <Text style={[styles.chipText, exercise === name && { color: '#FFF' }]}>{name}</Text>
         </TouchableOpacity>)}
       </ScrollView>
-      <View style={styles.periods}>{[[30, '30 gün'], [90, '90 gün'], [180, '6 ay*'], [0, 'Tümü']].map(([value, label]) =>
+      <View style={styles.periods}>{[[30, '30 gün'], [90, '90 gün'], [180, '6 ay'], [0, 'Tümü']].map(([value, label]) =>
         <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: days === value }}
           onPress={() => { setDays(value); setSelectedPoint(null); }} style={[styles.period, days === value && { backgroundColor: colors.surfaceRaised }]}>
           <Text style={{ color: days === value ? colors.text : colors.muted, fontWeight: days === value ? '800' : '500', fontSize: 12 }}>{label}</Text>

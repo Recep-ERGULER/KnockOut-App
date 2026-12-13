@@ -16,8 +16,10 @@ function loadCommonJs(relative) {
   return module.exports;
 }
 const workoutLogic = loadCommonJs('../services/workoutLogic.js');
+const progress = loadCommonJs('../services/progress.js');
+const planLogic = loadCommonJs('../utils/planLogic.js');
 
-function screen(initialDraft = null, program = defaultProgram) {
+function screen(initialDraft = null, program = defaultProgram, limits = null, elapsedSeconds = 0) {
   const states = []; let cursor = 0; let tree;
   const saved = [];
   const drafts = [];
@@ -25,7 +27,7 @@ function screen(initialDraft = null, program = defaultProgram) {
   let failDraft = false;
   let hardwareBack;
   const React = {
-    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
+    createElement: (type, props, ...children) => typeof type === 'function' && type.mock ? type({ ...props }) : ({ type, props: props || {}, children: children.flat(Infinity) }),
     useState(initial) {
       const index = cursor++;
       if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
@@ -45,9 +47,16 @@ function screen(initialDraft = null, program = defaultProgram) {
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '@expo/vector-icons': { MaterialCommunityIcons: 'Icon' },
     '../components/motion': { revealIn: undefined, revealOut: undefined, listLayout: undefined },
+    '../components/TapPressable': { __esModule: true, default: 'Pressable', tapFeedback() {} },
+    '../services/workoutCues': { tick() {} },
+    'expo-keep-awake': { useKeepAwake() {} },
     '../components/AccountProvider': { useAccount: () => ({ retrySync: async () => {} }) },
     '../services/localStore': { makeId: () => 'stable-id', saveWorkout: async (uid, value) => saved.push(value), saveDraft: async (uid, value) => { if (failDraft) throw Error('disk'); drafts.push(value); } },
-    '../services/workoutLogic': { ...workoutLogic, remaining: () => 5, elapsed: () => 0 },
+    '../services/workoutLogic': { ...workoutLogic, remaining: () => 5, elapsed: () => elapsedSeconds },
+    '../services/progress': progress,
+    '../services/plan': { usePlan: () => ({ plan: limits ? { weekDays: [0], limits, programIds: [] } : null, ready: true }) },
+    '../utils/planLogic': planLogic,
+    '../components/CautionBadge': { __esModule: true, default: Object.assign(({ cautions, note }) => cautions.length ? `Dikkat: ${cautions.map(c => c.label).join(', ')} ${note || ''}` : null, { mock: true }) },
     '../utils/weightValidation': { isValidWeight: value => value === '' || Number(value) >= 0 && Number(value) <= 600 },
     '../data/workouts': { getCategoryById: id => id === 'missing' ? undefined : ({ ...program, id }), getExerciseUsesWeight: ex => ex.usesWeight === true },
     '../theme/theme': { radius: {}, shadows: {}, spacing: {}, typography: {} },
@@ -163,4 +172,62 @@ test('weighted programs still ask for the records of the day on the finish scree
   await s.click('Hazırlığı Atla');
   await s.click('Egzersizi Bitir');
   assert.match(s.text(), /Günün Rekorları \(Opsiyonel\)/);
+});
+
+test('finish screen shows points from completed sets; an empty workout asks before saving', async () => {
+  // 15 dakika süren (kaldığı yerden devam eden) antrenman: tam puan.
+  const full = screen({ id: 'resumed', index: 0, set: 1, phase: 'prepare', sets: [], weights: {}, pausedAt: 1 }, defaultProgram, null, 900);
+  await full.click('Hazırlığı Atla');
+  await full.click('Seti Bitir & Dinlen');
+  await full.click('Dinlenmeyi Atla');
+  await full.click('Egzersizi Bitir');
+  await full.click('Hazırlığı Atla');
+  await full.click('Egzersizi Bitir');
+  assert.match(full.text(), /\+200/);
+  assert.doesNotMatch(full.text(), /dakikadan kısa/);
+  await full.click('Kaydet ve Çık');
+  assert.equal(full.saved.length, 1);
+  assert.equal(full.saved[0].plannedSets, 3);
+  assert.equal(full.saved[0].weeklyGoal, 3);
+
+  // Setlere hızlıca basılan çok kısa antrenman: puan süreyle azalır ve ekranda söylenir.
+  const quick = screen();
+  await quick.click('Hazırlığı Atla');
+  await quick.click('Seti Bitir & Dinlen');
+  await quick.click('Dinlenmeyi Atla');
+  await quick.click('Egzersizi Bitir');
+  await quick.click('Hazırlığı Atla');
+  await quick.click('Egzersizi Bitir');
+  assert.match(quick.text(), /\+0/);
+  assert.match(quick.text(), /10 dakikadan kısa/);
+
+  const empty = screen();
+  await empty.click('Hazırlığı Atla');
+  empty.input('Gerçekleşen tekrar', '');
+  await empty.click('Seti Bitir & Dinlen');
+  await empty.click('Dinlenmeyi Atla');
+  empty.input('Gerçekleşen tekrar', '');
+  await empty.click('Egzersizi Bitir');
+  await empty.click('Hazırlığı Atla');
+  empty.input('Gerçekleşen tekrar', '');
+  await empty.click('Egzersizi Bitir');
+  assert.match(empty.text(), /\+0/);
+  await empty.click('Kaydet ve Çık');
+  assert.equal(empty.saved.length, 0);
+  assert.match(empty.text(), /Hiç set kaydedilmedi/);
+  await empty.click('Kaydetmeden Çık');
+  assert.equal(empty.saved.length, 0);
+  assert.equal(empty.drafts.at(-1), null);
+});
+
+test('an exercise that loads a sensitive area shows a warning but can still be done', async () => {
+  const s = screen(null, { id: 'p', title: 'P', exercises: [{ id: 'one', name: 'Box Jump (Kutu Sıçraması)', sets: 1, reps: '5', rest: '0 sn' }] }, ['knee']);
+  assert.match(s.text(), /Dikkat: diz/);
+  await s.click('Hazırlığı Atla');
+  assert.match(s.text(), /Dikkat: diz/);
+  await s.click('Egzersizi Bitir');
+  assert.match(s.text(), /Hareket Özeti/);
+  const calm = screen(null, { id: 'p', title: 'P', exercises: [{ id: 'one', name: 'Dead Bug', sets: 1, reps: '5', rest: '0 sn' }] }, ['knee']);
+  await calm.click('Hazırlığı Atla');
+  assert.doesNotMatch(calm.text(), /Dikkat/);
 });

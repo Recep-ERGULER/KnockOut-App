@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 /** @type {Object<string, string>} */
 const paths = {
   Home: '/(tabs)', Welcome: '/welcome', Login: '/login', WorkoutDetail: '/workout-detail',
-  ActiveWorkout: '/active-workout', Leaderboard: '/leaderboard', CreateWorkout: '/create-workout', FAQ: '/faq',
+  ActiveWorkout: '/active-workout', Leaderboard: '/leaderboard', CreateWorkout: '/create-workout', FAQ: '/faq', CreateAccount: '/create-account', Legal: '/legal',
 };
 // Existing visual screens keep their props while all actual routing belongs to Expo Router.
 // Only short primitive values travel in the URL; screens look programs up by id.

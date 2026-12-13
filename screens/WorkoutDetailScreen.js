@@ -2,11 +2,15 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { useAccount } from '../components/AccountProvider';
+import CautionBadge from '../components/CautionBadge';
 import ThemedDialog from '../components/ThemedDialog';
 import { useDialog } from '../components/DialogProvider';
 import { saveProgram } from '../services/localStore';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { usePlan } from '../services/plan';
+import { exerciseCautions, programCautions } from '../utils/planLogic';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Tap from '../components/TapPressable';
 import { getWorkoutCategories } from '../data/workouts';
 import { shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -17,6 +21,8 @@ export default function WorkoutDetailScreen({ route, navigation }) {
   
   // Arka Plan Mantığı: Özel program hesaptan, hazır program veri dosyasından okunur.
   const { account, user } = useAccount();
+  // Plandaki ağrı/sakatlık bölgeleri: zorlayan hareketlerde uyarı (engellemez).
+  const { plan } = usePlan(user?.uid);
   const [resumePromptVisible, setResumePromptVisible] = useState(false);
   const alert = useDialog();
   const { categoryId } = route.params || {};
@@ -28,9 +34,9 @@ export default function WorkoutDetailScreen({ route, navigation }) {
       <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
         <MaterialCommunityIcons name="alert-circle-outline" size={48} color={colors.red} />
         <Text style={{ color: colors.text, marginTop: 10, fontSize: 18 }}>Program bulunamadı.</Text>
-        <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={{ marginTop: 20, padding: 10, minHeight: 44, justifyContent: 'center', backgroundColor: colors.surfaceRaised, borderRadius: 16 }}>
+        <Tap accessibilityRole="button" onPress={() => navigation.goBack()} style={{ marginTop: 20, padding: 10, minHeight: 44, justifyContent: 'center', backgroundColor: colors.surfaceRaised, borderRadius: 16 }}>
           <Text style={{ color: colors.text }}>Geri Dön</Text>
-        </Pressable>
+        </Tap>
       </SafeAreaView>
     );
   }
@@ -101,16 +107,16 @@ export default function WorkoutDetailScreen({ route, navigation }) {
       {/* Üst Header */}
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8}>
+          <Tap onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8}>
             <MaterialCommunityIcons name="arrow-left" size={28} color={colors.text} />
-          </Pressable>
+          </Tap>
           <Text style={styles.headerTitle} numberOfLines={1}>{category.title}</Text>
         </View>
         
         {category.isCustom && (
-          <Pressable onPress={handleDeleteCustomWorkout} style={styles.deleteBtn} accessibilityRole="button" accessibilityLabel="Programı sil" hitSlop={8}>
+          <Tap onPress={handleDeleteCustomWorkout} style={styles.deleteBtn} accessibilityRole="button" accessibilityLabel="Programı sil" hitSlop={8}>
             <MaterialCommunityIcons name="trash-can-outline" size={26} color={colors.red} />
-          </Pressable>
+          </Tap>
         )}
       </View>
 
@@ -145,6 +151,12 @@ export default function WorkoutDetailScreen({ route, navigation }) {
               <Text style={styles.statLabel}>seviye</Text>
             </View>
           </View>
+          {(() => {
+            const cautions = programCautions(category, plan?.limits);
+            const total = cautions.reduce((sum, c) => sum + c.count, 0);
+            return cautions.length > 0 && <CautionBadge cautions={cautions} showTips={false}
+              note={`Bu programda ${cautions.map(c => c.label).join(', ')} bölgeni zorlayabilecek ${total} hareket var. Hareketlerin altında nasıl hafifleteceğini görebilirsin.`} />;
+          })()}
         </View>
 
         {(category.schedule || category.warmup) && <View style={styles.guideSection}>
@@ -185,6 +197,7 @@ export default function WorkoutDetailScreen({ route, navigation }) {
               </View>
               
               <Text style={styles.exerciseDesc}>{ex.description}</Text>
+              <CautionBadge cautions={exerciseCautions(ex, category.id, plan?.limits)} />
             </View>
           ))}
         </View>
@@ -192,14 +205,14 @@ export default function WorkoutDetailScreen({ route, navigation }) {
 
       {/* Yüzen Başlat Butonu */}
       <View style={styles.footer}>
-        <Pressable 
+        <Tap 
           style={({ pressed }) => [styles.startBtn, pressed && { opacity: 0.8 }]}
           accessibilityRole="button"
           onPress={startWorkout}
         >
           <MaterialCommunityIcons name="play-circle" size={24} color="#FFF" />
           <Text style={styles.startBtnText}>Antrenmanı Başlat</Text>
-        </Pressable>
+        </Tap>
       </View>
     </SafeAreaView>
   );

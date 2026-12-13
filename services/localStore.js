@@ -79,7 +79,14 @@ export function markPending(state, kind, id) {
 }
 /** @param {string} uid @param {string | null} [email] */
 export async function initializeLocal(uid, email) {
-  if ((await getAccount(uid)).migrationDone) return getAccount(uid);
+  const current = await getAccount(uid);
+  if (current.migrationDone) {
+    // Misafir hesap e-postaya bağlandığında aynı UID kalır; e-posta profile sonradan eklenir.
+    if (email && !current.profile.email) return updateAccount(uid, state => {
+      if (!state.profile.email) { state.profile.email = email; markPending(state, 'profile', 'profile'); }
+    });
+    return current;
+  }
   const programs = await AsyncStorage.getItem(`@custom_workouts_${uid}`);
   const legacy = await AsyncStorage.getItem('@workout_history');
   /** @type {Program[]} */

@@ -6,7 +6,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 // Telefonun yerel depolamasındaki özel antrenmanları okumak için kullanılır.
+import { useState } from 'react';
 import { useAccount } from '../components/AccountProvider';
+import RankLadder from '../components/RankLadder';
+import Tap from '../components/TapPressable';
 
 // Ekran aktif olduğunda veri yükleme işlemini çalıştırmak için kullanılır.
 
@@ -34,6 +37,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Antrenman kategorilerini göstermek için kullanılan kart bileşenini alır.
 import CategoryCard from '../components/CategoryCard';
+import PlanCard from '../components/PlanCard';
+import { usePlan } from '../services/plan';
+import { computeProgress, formatXp } from '../services/progress';
 
 // Hazır antrenman kategorilerini döndüren fonksiyonu alır.
 import { getWorkoutCategories } from '../data/workouts';
@@ -45,26 +51,7 @@ import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
 
-// Kullanıcının XP değerine göre rütbe bilgilerini belirler.
-const calculateRank = (xp) => {
-  // 15000 XP'nin altındaysa ilk rütbeyi döndürür.
-  // next: Sonraki rütbenin toplam XP eşiği.
-  // icon: Simge adı. color: Rütbe rengi.
-  if (xp < 15000) return { title: 'Gölge Boksörü', next: 15000, icon: 'karate', color: '#9A9AA3' };
-
-  // 15000 dahil, 30000 hariç aralığında Amatör Boksör rütbesini döndürür.
-  if (xp < 30000) return { title: 'Amatör Boksör', next: 30000, icon: 'boxing-glove', color: '#CD7F32' };
-
-  // 30000 dahil, 60000 hariç aralığında Profesyonel rütbesini döndürür.
-  if (xp < 60000) return { title: 'Profesyonel', next: 60000, icon: 'star-shooting', color: '#C0C0C0' };
-
-  // 60000 dahil, 120000 hariç aralığında Şampiyon rütbesini döndürür.
-  if (xp < 120000) return { title: 'Şampiyon', next: 120000, icon: 'crown', color: '#FFD700' };
-
-  // 120000 XP ve üzerinde en yüksek rütbeyi döndürür.
-  // Sonraki rütbe olmadığı için next alanına mevcut XP yazılır.
-  return { title: 'Efsane', next: xp, icon: 'trophy', color: '#FF4500' };
-};
+// Puan, XP ve rütbe kuralları services/progress.js içinde (bitiş ekranı da aynı kuralı kullanır).
 
 
 // Ana ekran bileşenini tanımlar ve diğer dosyalarda kullanılabilmesi için dışa aktarır.
@@ -76,24 +63,26 @@ export default function HomeScreen({ navigation }) {
   // Tema renklerini kullanarak ekranın stillerini oluşturur.
   const styles = getStyles(colors);
 
-  const { account } = useAccount();
+  const { account, user } = useAccount();
+  const { plan, ready: planReady } = usePlan(user?.uid);
+  // Rütbe kartına dokununca bütün rütbeleri gösteren rütbe yolu açılır.
+  const [ladderVisible, setLadderVisible] = useState(false);
   const draft = account?.draft;
   const draftTotal = draft?.program?.exercises?.length || 0;
   const draftMinutes = Math.max(1, Math.round((draft?.elapsed || 0) / 60));
-  const workoutCount = account?.workouts.filter(w => !w.deleted).length || 0;
-  const xp = workoutCount * 200;
+  // XP = yapılan set oranına göre antrenman puanları + haftalık hedef bonusu.
+  // Haftalık hedef her antrenmana kaydedilir; XP plan değişince geriye dönük değişmez ve her cihazda aynıdır.
+  const progress = computeProgress(account?.workouts || []);
+  const workoutCount = progress.workoutCount;
+  const xp = progress.xp;
   const customWorkouts = account?.programs.filter(p => !p.deleted) || [];
   const categories = getWorkoutCategories();
 
-  // Mevcut XP'ye göre rütbe adı, eşik, simge ve renk bilgilerini alır.
-  const currentRank = calculateRank(xp);
+  // Mevcut XP'ye göre rütbe adı, sonraki eşik, simge, renk ve rütbe içindeki ilerleme.
+  const currentRank = progress.rank;
 
-  // Efsane rütbesinde çubuğu %100 doldurur.
-  // Diğerlerinde toplam XP / sonraki toplam XP eşiği oranını kullanır.
-  // Math.min, sonucun 100'ü aşmasını engeller.
-  // Bu hesap rütbe başlangıcından itibaren ilerlemeyi değil, toplam XP oranını gösterir.
-  const rankStart = xp >= 60000 ? 60000 : xp >= 30000 ? 30000 : xp >= 15000 ? 15000 : 0;
-  const progressPercent = currentRank.title === 'Efsane' ? 100 : Math.min(100, ((xp - rankStart) / (currentRank.next - rankStart)) * 100);
+  // Çubuk, mevcut rütbenin başlangıcından sonraki rütbeye kadar olan ilerlemeyi gösterir (Efsane'de %100).
+  const progressPercent = currentRank.percent;
 
   // Bir antrenman kartına basıldığında detay ekranını açan fonksiyondur.
   const openCategory = (category) => {
@@ -115,7 +104,7 @@ export default function HomeScreen({ navigation }) {
     // Dashboard içeriğini tek kapsayıcıda toplar.
     <View style={styles.dashboardContainer}>
       {/* Karşılama başlığını gösterir. */}
-      <Text style={styles.greetingTitle}>Ringe hoş geldin.</Text>
+      <Text style={styles.greetingTitle}>Hoş geldin.</Text>
       {/* Yarım kalan antrenman kartı: programın adı ve ilerlemesiyle devam etmeyi önerir. */}
       {draft && <Pressable
         onPress={() => navigation.navigate('ActiveWorkout', { resume: 'true' })}
@@ -139,14 +128,29 @@ export default function HomeScreen({ navigation }) {
         <MaterialCommunityIcons name="chevron-right" size={26} color={colors.red} />
       </Pressable>}
 
-      {/* Rütbe ve istatistik kartını oluşturur. */}
-      <View style={styles.rankCard}>
+      {/* Haftalık plan: planlı günler, bugünün programı, hedef. */}
+      {!!user && <PlanCard uid={user.uid} plan={plan} ready={planReady} workouts={account?.workouts || []} onOpenProgram={openCategory} />}
+
+      {/* Rütbe ve istatistik kartını oluşturur. Dokununca rütbe yolu açılır. */}
+      <RankLadder visible={ladderVisible} onClose={() => setLadderVisible(false)} xp={xp} />
+      <Tap
+        haptic="selection"
+        onPress={() => setLadderVisible(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`Mevcut rütbe ${currentRank.title}, ${xp} XP`}
+        accessibilityHint="Bütün rütbeleri ve ne kadar kaldığını gösterir"
+        style={styles.rankCard}>
         {/* Rütbe yazılarıyla simgeyi yatay yerleştirir. */}
         <View style={styles.rankHeader}>
           {/* Rütbe etiketi ve adını gruplar. */}
           <View style={styles.rankInfo}>
-            {/* Sabit rütbe etiketini gösterir. */}
-            <Text style={styles.rankLabel}>MEVCUT RÜTBE</Text>
+            {/* Sabit rütbe etiketini ve rütbe yolunun açılabildiğini gösterir. */}
+            <View style={styles.rankLabelRow}>
+              <Text style={styles.rankLabel}>MEVCUT RÜTBE</Text>
+              <Text style={styles.rankLabel}>·</Text>
+              <Text style={styles.rankLink}>Tüm rütbeler</Text>
+              <MaterialCommunityIcons name="chevron-right" size={16} color={colors.red} />
+            </View>
 
             {/* XP'ye göre belirlenen rütbe adını gösterir. */}
             <Text style={styles.rankTitle}>{currentRank.title}</Text>
@@ -165,11 +169,11 @@ export default function HomeScreen({ navigation }) {
           {/* Mevcut XP ve hedef XP yazılarını yan yana yerleştirir. */}
           <View style={styles.xpHeader}>
             {/* Kullanıcının toplam XP'sini gösterir. */}
-            <Text style={styles.xpText}>{xp} XP</Text>
+            <Text style={styles.xpText}>{formatXp(xp)} XP</Text>
 
             {/* En yüksek rütbede değilse sonraki rütbenin XP eşiğini gösterir. */}
             {currentRank.title !== 'Efsane' && (
-              <Text style={styles.xpNextText}>Sonraki: {currentRank.next} XP</Text>
+              <Text style={styles.xpNextText}>Sonraki: {formatXp(currentRank.next || 0)} XP</Text>
             )}
           </View>
 
@@ -196,19 +200,19 @@ export default function HomeScreen({ navigation }) {
 
           {/* Motivasyon yazısını ve simgesini gruplar. */}
           <View style={styles.statMini}>
-            {/* Çapraz kılıç simgesini gösterir. */}
-            <MaterialCommunityIcons name="sword-cross" size={18} color={colors.muted} />
-
-            {/* Sabit motivasyon yazısıdır; kullanıcı verisinden hesaplanmaz. */}
-            <Text style={styles.statMiniText}>Savaşa Hazır</Text>
+            {/* Haftalık hedefin tutturulduğu (+100 XP kazanılan) hafta sayısı. */}
+            <MaterialCommunityIcons name="calendar-check" size={18} color={colors.muted} />
+            <Text style={styles.statMiniText}>{progress.goalWeeks} Hedef Hafta</Text>
           </View>
         </View>
-      </View>
+      </Tap>
 
       {/* Özel antrenman oluşturma butonunu oluşturur. */}
       <Pressable
         // Butona basılınca antrenman oluşturma ekranına geçer.
         onPress={() => navigation.navigate('CreateWorkout')}
+        accessibilityRole="button"
+        accessibilityLabel="Kendi antrenmanını yarat"
 
         // Normal buton stilini uygular.
         // Basılıyken opaklığı azaltır ve butonu %98 boyutuna küçültür.
@@ -294,6 +298,8 @@ const getStyles = (colors) => StyleSheet.create({
   rankInfo: { flex: 1 },
 
   // Rütbe etiketini küçük, kalın ve harf aralığı artırılmış biçimde gösterir.
+  rankLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
+  rankLink: { color: colors.red, fontSize: 12, fontWeight: '800' },
   rankLabel: { color: colors.muted, fontSize: 12, fontWeight: 'bold', letterSpacing: 1, marginBottom: 2 },
 
   // Rütbe adına ortak başlık stilini uygular; yazı boyutunu 24 olarak belirler.

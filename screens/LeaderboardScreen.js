@@ -1,22 +1,101 @@
 // screens/LeaderboardScreen.js
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { collection, FieldPath, onSnapshot, limit, orderBy, query, where } from 'firebase/firestore';
+import { addDoc, collection, doc, FieldPath, getCountFromServer, getDocFromServer, onSnapshot, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNetworkState } from 'expo-network';
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth, db } from '../firebaseConfig';
+import { useAccount } from '../components/AccountProvider';
+import GuestGate from '../components/GuestGate';
+import { useDialog } from '../components/DialogProvider';
+import VerifyEmailCard from '../components/VerifyEmailCard';
 
-import { LEADERBOARD_EXERCISES, leaderboardKey } from '../utils/leaderboard';
+import { LEADERBOARD_EXERCISES, leaderboardKey, leaderboardStatus } from '../utils/leaderboard';
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
 const EXERCISES = LEADERBOARD_EXERCISES;
+/** Sıralamada gösterilen kişi sayısı. */
+const LEADERBOARD_LIMIT = 100;
+/** Giriş animasyonu yalnızca ilk sıralara uygulanır; 100 satırı tek tek canlandırmak çok uzun sürer. */
+const ANIMATED_ROWS = 10;
+/** Listede olmasa da kendi sırasını görebilen en geniş sıra. */
+const RANK_LIMIT = 500;
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+/** Misafir (anonim) kullanıcı tabloyu göremez; hesap oluşturmaya yönlendirilir. */
 export default function LeaderboardScreen({ navigation }) {
+  const { isGuest, needsVerification } = useAccount();
+  const { colors } = useTheme();
+  if (!isGuest && !needsVerification) return <LeaderboardBoard navigation={navigation} />;
+  if (!isGuest) return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
+      <Pressable onPress={() => navigation.goBack()} hitSlop={12} style={{ padding: spacing.md, alignSelf: 'flex-start' }} accessibilityRole="button" accessibilityLabel="Geri">
+        <MaterialCommunityIcons name="arrow-left" size={24} color={colors.text} />
+      </Pressable>
+      <View style={{ flex: 1, justifyContent: 'center', padding: spacing.lg }}>
+        <VerifyEmailCard reason="Liderlik tablosunu görmek için önce e-postanı doğrula." />
+      </View>
+    </SafeAreaView>
+  );
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
+      <Pressable onPress={() => navigation.goBack()} hitSlop={12} style={{ padding: spacing.md, alignSelf: 'flex-start' }} accessibilityRole="button" accessibilityLabel="Geri">
+        <MaterialCommunityIcons name="arrow-left" size={24} color={colors.text} />
+      </Pressable>
+      <View style={{ flex: 1, justifyContent: 'center', padding: spacing.lg }}>
+        <GuestGate icon="trophy-outline" title="Liderlik tablosu hesap ister"
+          body="Rekorlarını diğer boksörlerle karşılaştırmak ve sıralamaya girmek için ücretsiz bir hesap oluştur."
+          onCreate={() => navigation.navigate('CreateAccount')} />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function LeaderboardBoard({ navigation }) {
   const { colors, isDarkMode } = useTheme();
   const styles = getStyles(colors);
+  const { account } = useAccount();
+  const alert = useDialog();
+  const myUid = auth.currentUser?.uid;
+  // Bu cihazda engellenen kullanıcılar: listede gösterilmez (sıra numaraları değişmez).
+  const blockedKey = `@blocked_${myUid}`;
+  const [blocked, setBlocked] = useState(/** @type {string[]} */ ([]));
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(blockedKey).then(raw => { if (alive && raw) setBlocked(JSON.parse(raw)); }).catch(() => {});
+    return () => { alive = false; };
+  }, [blockedKey]);
+  /** @param {string} id */
+  const blockUser = id => {
+    const next = [...new Set([...blocked, id])];
+    setBlocked(next);
+    void AsyncStorage.setItem(blockedKey, JSON.stringify(next)).catch(() => {});
+  };
+  /** @param {{ id: string, name: string }} item */
+  const reportUser = async item => {
+    try {
+      await addDoc(collection(db, 'reports'), {
+        reporter: myUid, target: item.id, name: String(item.name).slice(0, 100),
+        exercise: leaderboardKey(selectedExercise), reason: 'name', createdAt: serverTimestamp(),
+      });
+      blockUser(item.id);
+      alert('Bildirildi', 'Teşekkürler. Bu ismi inceleyeceğiz; o kişi artık senin listende görünmeyecek.', undefined, { icon: 'flag-checkered' });
+    } catch {
+      alert('Gönderilemedi', 'Bildirim gönderilemedi. İnternet bağlantını kontrol edip tekrar dene.', undefined, { icon: 'cloud-alert' });
+    }
+  };
+  /** @param {{ id: string, name: string }} item */
+  const openRowMenu = item => {
+    if (item.id === myUid) return;
+    alert(item.name, 'Uygunsuz bir isim mi gördün? Bildirebilir ya da bu kişiyi kendi listende gizleyebilirsin.', [
+      { text: 'Uygunsuz ismi bildir', style: 'destructive', icon: 'flag-outline', onPress: () => { void reportUser(item); } },
+      { text: 'Engelle', icon: 'account-cancel-outline', onPress: () => blockUser(item.id) },
+      { text: 'Vazgeç', style: 'cancel' },
+    ], { icon: 'account-alert-outline', eyebrow: 'KULLANICI' });
+  };
   
   const [selectedExercise, setSelectedExercise] = useState(EXERCISES[0]);
   const [leaderboardData, setLeaderboardData] = useState([]);
@@ -26,11 +105,12 @@ export default function LeaderboardScreen({ navigation }) {
   const [cachedAt, setCachedAt] = useState(/** @type {string | null} */ (null));
   const [serverLate, setServerLate] = useState(false);
   const network = useNetworkState();
-  const offline = network.isConnected === false || network.isInternetReachable === false;
+  // Yalnızca bağlantı tamamen yoksa çevrimdışı say. Android'de isInternetReachable, internet çalışırken
+  // bile (bazı operatörler, VPN, özel DNS, paylaşılan bağlantı) yanlışlıkla false dönebiliyor.
+  const offline = network.isConnected === false;
   const [retryVersion, setRetryVersion] = useState(0);
 
-  // ÇÖZÜM 1: Array.from ile daha güvenli ve geniş kapasiteli bir (20 elemanlı) animasyon dizisi oluşturuyoruz.
-  const [animatedValues] = useState(() => Array.from({ length: 10 }, () => new Animated.Value(0)));
+  const [animatedValues] = useState(() => Array.from({ length: ANIMATED_ROWS }, () => new Animated.Value(0)));
 
   const themeGold = isDarkMode ? '#FFD700' : '#B8860B';
   const themeSilver = isDarkMode ? '#C0C0C0' : '#757575';
@@ -82,7 +162,7 @@ export default function LeaderboardScreen({ navigation }) {
       if(active && !receivedServer) { setLoading(false); setServerLate(true); setLoadError('Güncel sıralama alınamadı.'); }
     },8000);
     const field=new FieldPath('prs',leaderboardKey(selectedExercise));
-    const q=query(collection(db,'leaderboard'),where(field,'>',0),orderBy(field,'desc'),limit(10));
+    const q=query(collection(db,'leaderboard'),where(field,'>',0),orderBy(field,'desc'),limit(LEADERBOARD_LIMIT));
     const unsubscribe=onSnapshot(q,{includeMetadataChanges:true},snapshot=>{
       if(!active || auth.currentUser?.uid!==uid || snapshot.metadata.fromCache) return;
       receivedServer=true;
@@ -94,6 +174,64 @@ export default function LeaderboardScreen({ navigation }) {
     });
     return ()=>{ active=false; clearTimeout(timer); unsubscribe(); };
   },[selectedExercise,retryVersion]);
+
+  // Ekrandaki satırlar: engellenenler gizlenir, sıra numaraları gerçek sırayı gösterir.
+  const rows = leaderboardData.map((item, i) => ({ ...item, rank: i + 1 })).filter(item => !blocked.includes(item.id));
+  // Kendi sıran: ilk 100'deysen satırın vurgulanır; 101–500 arasındaysan altta yalnızca sıran görünür.
+  const isPublic = account?.profile?.isPublic === true;
+  // Tabloya giden değer: antrenmanda kaydedilen rekor, kiloya göre sınırı aşmıyorsa.
+  const myStatus = leaderboardStatus(account?.profile, selectedExercise);
+  const myValue = isPublic ? myStatus.value : 0;
+  const inList = leaderboardData.some(item => item.id === myUid);
+  const rankKey = `${selectedExercise}-${myValue}`;
+  const [myRank, setMyRank] = useState(/** @type {{ key: string, above: number, value: number } | null} */ (null));
+  useEffect(() => {
+    if (!myValue || inList || loading || offline || !myUid) return;
+    let alive = true;
+    const key = leaderboardKey(selectedExercise);
+    const field = new FieldPath('prs', key);
+    // Sıra, tablodaki (sunucudaki) kendi değerinle hesaplanır; cihazdaki yeni rekor henüz
+    // eşitlenmediyse kart bunu ayrıca söyler. Senden yüksek kaç kişi var? En fazla 500'e kadar sayılır.
+    getDocFromServer(doc(db, 'leaderboard', myUid))
+      .then(async entry => {
+        const value = Number(entry.data()?.prs?.[key]) || 0;
+        if (!value) { if (alive) setMyRank({ key: rankKey, above: -2, value: 0 }); return; }
+        const snapshot = await getCountFromServer(query(collection(db, 'leaderboard'), where(field, '>', value), limit(RANK_LIMIT)));
+        if (alive) setMyRank({ key: rankKey, above: snapshot.data().count, value });
+      })
+      .catch(() => { if (alive) setMyRank({ key: rankKey, above: -1, value: 0 }); });
+    return () => { alive = false; };
+  }, [myValue, inList, loading, offline, selectedExercise, rankKey, myUid]);
+  const rankInfo = myRank?.key === rankKey ? myRank.above : null;
+  const serverValue = myRank?.key === rankKey ? myRank.value : 0;
+  const myRankCard = inList ? null
+    : !isPublic ? <View style={styles.myRank}>
+      <MaterialCommunityIcons name="eye-off-outline" size={22} color={colors.muted} />
+      <View style={{ flex: 1 }}><Text style={styles.myRankText}>Sıralamada görünmüyorsun</Text>
+        <Text style={styles.myRankHint}>{'Sıranı görmek için Profil\'den "Rekorlarımı Herkese Aç" seçeneğini aç.'}</Text></View>
+    </View>
+    : !myValue ? <View style={styles.myRank}>
+      <MaterialCommunityIcons name="dumbbell" size={22} color={colors.muted} />
+      <View style={{ flex: 1 }}><Text style={styles.myRankText}>{myStatus.status === 'cap' ? 'Rekorun tabloya gönderilmedi' : 'Tabloda rekorun yok'}</Text>
+        <Text style={styles.myRankHint}>{myStatus.status === 'cap'
+          ? 'Kaydettiğin ağırlık kilona göre çok yüksek görünüyor. Profil\'de kilonu ve rekorunu kontrol et.'
+          : myStatus.status === 'manual'
+            ? 'Elle girilen rekorlar tabloya sayılmaz. Bu hareketi bir antrenmanda kaydet.'
+            : 'Bu hareketi bir antrenmanda kaydet; rekorun tabloya eklenir.'}</Text></View>
+    </View>
+    : rankInfo === -2 ? <View style={styles.myRank}>
+      <MaterialCommunityIcons name="cloud-sync-outline" size={22} color={colors.muted} />
+      <View style={{ flex: 1 }}><Text style={styles.myRankText}>Rekorun tabloya gönderiliyor</Text>
+        <Text style={styles.myRankHint}>{`Cihazındaki ${myValue} kg eşitlenince sıran burada görünür.`}</Text></View>
+    </View>
+    : rankInfo === null || rankInfo < 0 ? null
+    : <View style={styles.myRank} accessible accessibilityLabel={rankInfo >= RANK_LIMIT ? 'İlk 500 kişinin dışındasın' : `Senin sıran ${rankInfo + 1}`}>
+      <Text style={styles.myRankNumber}>{rankInfo >= RANK_LIMIT ? '500+' : `#${rankInfo + 1}`}</Text>
+      <View style={{ flex: 1 }}><Text style={styles.myRankText}>{rankInfo >= RANK_LIMIT ? 'İlk 500\'ün dışındasın' : 'Senin sıran'} · {serverValue} kg</Text>
+        <Text style={styles.myRankHint}>{serverValue !== myValue
+          ? `Cihazındaki yeni rekorun (${myValue} kg) eşitlenince sıran güncellenir.`
+          : `Listede ilk ${LEADERBOARD_LIMIT} kişi görünür. İlk ${RANK_LIMIT} içindeysen sıranı burada görürsün.`}</Text></View>
+    </View>;
 
   const renderRankBadge = (index) => {
     if (index === 0) {
@@ -181,6 +319,9 @@ export default function LeaderboardScreen({ navigation }) {
             <Pressable 
               key={ex} 
               onPress={() => { if (ex !== selectedExercise) { setLoading(true); setLoadError(''); setCachedAt(null); setServerLate(false); setLeaderboardData([]); setSelectedExercise(ex); } }}
+              accessibilityRole="tab"
+              accessibilityLabel={`${ex} sıralaması`}
+              accessibilityState={{ selected: selectedExercise === ex }}
               style={[styles.filterChip, selectedExercise === ex && styles.filterChipActive]}
             >
               <Text style={[styles.filterText, selectedExercise === ex && styles.filterTextActive]}>
@@ -215,13 +356,13 @@ export default function LeaderboardScreen({ navigation }) {
           </View>
         ) : (
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: spacing.xl * 2, paddingTop: spacing.md }}>
-            {leaderboardData.map((item, index) => {
-              const currentAnim = animatedValues[index];
-              
-              // ÇÖZÜM 2: Eğer veritabanından gelen eleman sayısı 20'yi aşarsa veya index eşleşmezse, hatayı (çökmeyi) önle
-              if (!currentAnim) return null;
-
-              const animatedStyle = {
+            {rows.map((item, position) => {
+              // Sıra rengi ve rozet gerçek sıraya göre; animasyon ekrandaki konuma göre.
+              const index = item.rank - 1;
+              const mine = item.id === myUid;
+              const currentAnim = animatedValues[position];
+              // İlk 10 sıradan sonrası animasyonsuz, doğrudan görünür.
+              const animatedStyle = !currentAnim ? null : {
                 opacity: currentAnim,
                 transform: [
                   { 
@@ -240,9 +381,13 @@ export default function LeaderboardScreen({ navigation }) {
               };
 
               return (
-                <Animated.View 
-                  key={item.id} 
-                  style={[styles.baseCard, getCardStyle(index), animatedStyle]}
+                <AnimatedPressable
+                  key={item.id}
+                  onLongPress={() => openRowMenu(item)}
+                  delayLongPress={400}
+                  accessibilityLabel={`${item.rank}. sıra, ${item.name}, ${item.weight} kilogram${mine ? ', sen' : ''}`}
+                  accessibilityHint={mine ? undefined : 'Bildirmek veya engellemek için basılı tut'}
+                  style={[styles.baseCard, getCardStyle(index), mine && styles.mineCard, animatedStyle]}
                 >
                   <View style={styles.rankLeft}>
                     {renderRankBadge(index)}
@@ -255,7 +400,7 @@ export default function LeaderboardScreen({ navigation }) {
                       ]} 
                       numberOfLines={1}
                     >
-                      {item.name}
+                      {item.name}{mine ? ' (Sen)' : ''}
                     </Text>
                   </View>
                   <View style={styles.rankRight}>
@@ -268,12 +413,17 @@ export default function LeaderboardScreen({ navigation }) {
                       {item.weight} <Text style={[styles.unit, index < 3 && { color: isDarkMode ? 'rgba(255,255,255,0.7)' : colors.muted }]}>kg</Text>
                     </Text>
                   </View>
-                </Animated.View>
+                  {!mine && <Pressable onPress={() => openRowMenu(item)} hitSlop={10} style={styles.moreBtn}
+                    accessibilityRole="button" accessibilityLabel={`${item.name} için seçenekler`}>
+                    <MaterialCommunityIcons name="dots-vertical" size={20} color={colors.muted} />
+                  </Pressable>}
+                </AnimatedPressable>
               );
             })}
           </ScrollView>
         )}
       </View>
+      {!loading && myRankCard}
     </SafeAreaView>
   );
 }
@@ -305,6 +455,12 @@ const getStyles = (colors) => StyleSheet.create({
   crownIcon: { position: 'absolute', top: -16 },
   
   playerName: { ...typography.title, fontSize: 15, color: colors.text, flex: 1 },
+  mineCard: { borderColor: colors.red, borderWidth: 2 },
+  moreBtn: { marginLeft: spacing.sm, paddingVertical: 4 },
+  myRank: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginHorizontal: spacing.md, marginBottom: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 2, borderColor: colors.red, backgroundColor: colors.surface },
+  myRankNumber: { ...typography.display, fontSize: 22, color: colors.red, fontVariant: ['tabular-nums'] },
+  myRankText: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  myRankHint: { color: colors.muted, fontSize: 12, marginTop: 2 },
   
   rankRight: { alignItems: 'flex-end', marginLeft: spacing.sm },
   playerWeight: { ...typography.display, fontSize: 22, color: colors.red },

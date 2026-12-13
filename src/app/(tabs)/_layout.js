@@ -2,11 +2,12 @@ import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useTheme } from '../../../theme/ThemeContext';
+import { tapFeedback } from '../../../components/TapPressable';
 export default function TabLayout() {
   const { colors } = useTheme();
   // A short cross-fade between tabs; none when the system asks for reduced motion.
   const reduceMotion = useReducedMotion();
-  return <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.red,
+  return <Tabs screenListeners={{ tabPress: () => tapFeedback('tab') }} screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.red,
     animation: reduceMotion ? 'none' : 'fade',
     freezeOnBlur: true,
     sceneStyle: { backgroundColor: colors.background },
