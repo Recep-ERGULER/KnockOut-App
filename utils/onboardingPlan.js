@@ -1,7 +1,6 @@
 // utils/onboardingPlan.js
 // Tanıtım sorularının tanımı ve cevaplardan kişisel başlangıç planı çıkaran saf fonksiyonlar.
 // React veya Expo'ya bağlı değildir; scripts/onboarding.test.mjs doğrudan test eder.
-import { isOffensiveName } from './nameFilter.js';
 import { riskyProgram } from './planLogic.js';
 
 /**
@@ -90,7 +89,7 @@ export const QUESTIONS = [
 /** @typedef {Record<string, string | string[] | number>} Answers */
 
 /** @param {unknown} v */
-export const validName = v => typeof v === 'string' && v.trim().length >= 2 && v.trim().length <= 40 && !isOffensiveName(v);
+export const validName = v => typeof v === 'string' && v.trim().length >= 2 && v.trim().length <= 40;
 /** @param {unknown} v */
 export const validHeight = v => typeof v === 'string' && /^\d{2,3}$/.test(v) && Number(v) >= 50 && Number(v) <= 250;
 /** @param {unknown} v */

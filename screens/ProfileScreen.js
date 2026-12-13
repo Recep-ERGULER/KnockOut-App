@@ -14,7 +14,6 @@ import { saveProfile } from '../services/localStore';
 import { confirmPrivacy } from '../services/sync';
 import { canonicalLeaderboardExercise, LEADERBOARD_EXERCISES, leaderboardRecord, leaderboardStatus } from '../utils/leaderboard';
 import { validAge, validBodyWeight, validHeight, validName } from '../utils/onboardingPlan';
-import { isOffensiveName } from '../utils/nameFilter';
 
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -101,7 +100,7 @@ export default function ProfileScreen({ navigation }) {
   const handleSaveProfile = async () => {
   // Tanıtımla aynı kural: 2–40 karakter.
   if (!validName(editName)) {
-    alert('Adını kontrol et', isOffensiveName(editName) ? 'Bu isim uygun değil. Liderlik tablosunda başkalarına görünebileceği için başka bir isim seç.' : 'Adın 2–40 karakter olmalı.'); return;
+    alert('Adını kontrol et', 'Adın 2–40 karakter olmalı.'); return;
   }
   if (editHeight.trim() && !validHeight(editHeight.trim())) {
     alert('Boyunu kontrol et', 'Boyunu 50–250 cm arasında gir veya alanı boş bırak.'); return;

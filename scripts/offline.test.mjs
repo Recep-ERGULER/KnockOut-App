@@ -113,12 +113,6 @@ test('unverified accounts never publish to the leaderboard', async () => {
   await f.sync.confirmPrivacy('alice', true);
   assert.equal(f.cloud.has('leaderboard/alice'), false);
 });
-test('offensive display names are not published', async () => {
-  const f = fixture();
-  await f.store.saveProfile('alice', { displayName: 'orospu', prs: { Squat: 90 } });
-  await f.sync.confirmPrivacy('alice', true);
-  assert.equal(f.cloud.get('leaderboard/alice').displayName, 'İsimsiz Savaşçı');
-});
 test('privacy publishes only allowlisted workout records and background sync cannot opt back in', async () => {
   const f = fixture();
   await f.store.saveWorkout('alice', workout('one'));

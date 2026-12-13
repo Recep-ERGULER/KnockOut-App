@@ -19,7 +19,6 @@ import { auth } from '../firebaseConfig';
 import { radius, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 import { applyOnboardingToProfile } from '../services/onboardingProfile';
-import { isOffensiveName } from '../utils/nameFilter';
 import { buildPlan, isAnswered, ONBOARDING_KEY, ONBOARDING_SEEN_KEY, QUESTIONS, ROUNDS, toggleMulti, toggleWeekDay, WEEKDAY_NAMES, WEEKDAY_PRESETS, WEEKDAYS, validAge, validBodyWeight, validHeight, validName } from '../utils/onboardingPlan';
 
 const stepIn = FadeInRight.duration(220).reduceMotion(ReduceMotion.System);
@@ -240,7 +239,7 @@ export default function OnboardingScreen({ navigation }) {
           <TextInput style={styles.bigInput} value={String(answers.name || '')} onChangeText={text => setAnswers({ ...answers, name: text.slice(0, 40) })}
             placeholder="Adın veya takma adın" placeholderTextColor={colors.muted} autoFocus autoCapitalize="words" autoComplete="name"
             textContentType="name" returnKeyType="next" onSubmitEditing={() => { if (answered) next(); }} accessibilityLabel="Adın veya takma adın" maxLength={40} />
-          {!!answers.name && !validName(answers.name) && <Text style={styles.fieldHint}>{isOffensiveName(answers.name) ? 'Bu isim uygun değil. Başka bir isim yaz.' : 'En az 2 karakter yaz.'}</Text>}
+          {!!answers.name && !validName(answers.name) && <Text style={styles.fieldHint}>En az 2 karakter yaz.</Text>}
         </View>}
 
         {question.kind === 'body' && <View style={styles.fieldRow}>

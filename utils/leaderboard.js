@@ -1,4 +1,3 @@
-import { isOffensiveName } from './nameFilter';
 
 // Only these records may leave the private user profile.
 export const LEADERBOARD_EXERCISES = [
@@ -83,8 +82,7 @@ export function publicLeaderboardEntry(profile) {
   }
 
   return {
-    // Uygunsuz ad tabloya hiç çıkmaz (eski kayıtlar için de).
-    displayName: typeof profile.displayName === 'string' && !isOffensiveName(profile.displayName)
+    displayName: typeof profile.displayName === 'string'
       ? profile.displayName.trim().slice(0, 100) || 'İsimsiz Savaşçı'
       : 'İsimsiz Savaşçı',
     prs,
