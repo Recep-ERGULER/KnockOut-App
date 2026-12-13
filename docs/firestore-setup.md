@@ -5,7 +5,6 @@
 3. Editörün tamamını proje kökündeki `firestore.rules` içeriğiyle değiştir. Kod bloğu işaretlerini yapıştırma.
 4. Publish düğmesine bas. Uygulamada **Şimdi eşitle** seçeneğini kullan.
 
-Yerel dosya Firebase'deki kuralları otomatik yayımlamaz. 22 Kasım 2026'da Console'daki yayımlanmış kurallar bu dosyayla birebir aynıydı; dosyayı değiştirirsen yukarıdaki adımlarla yeniden yayımla. Eski kurallar yeni alt koleksiyonlara izin vermiyorsa aktarım bekler; cihazdaki kayıt silinmez.
 
 ## Veri modeli
 
@@ -20,7 +19,7 @@ Kurallar başkasının özel belgelerine ve oturumsuz erişime izin vermez. Sır
 
 ## Doğrulama
 
-`npm test` yerel kayıt ve senkronizasyon mantığını sahte depolama/Firestore ile sınar. Güvenlik kurallarının veya gerçek cihazın yerine geçmez. Bu ortamda Java başlatılamadığı için Firestore emülatör testi çalıştırılamadı.
+`npm test` yerel kayıt ve senkronizasyon mantığını sahte depolama/Firestore ile sınar. Güvenlik kurallarının veya gerçek cihazın yerine geçmez. 
 
 Yayımladıktan sonra iki test hesabıyla doğrula:
 

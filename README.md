@@ -2,6 +2,12 @@
 
 Boks ve kuvvet antrenmanı takip uygulaması. Expo SDK 58, React Native 0.88 ve Expo Router ile yazıldı. Uygulama kodu JavaScript'tir (`.js`); tipler JSDoc ile belgelenir.
 
+## Ekran görüntüleri
+
+| Giriş | Ana sayfa | Programlar | Rütbeler |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/01-giris.jpg" alt="Giriş ekranı: Antrenmanın, cebinde" width="200"> | <img src="docs/screenshots/02-ana-sayfa.jpg" alt="Ana sayfa: haftalık plan ve rütbe kartı" width="200"> | <img src="docs/screenshots/03-programlar.jpg" alt="Hazır antrenman programları" width="200"> | <img src="docs/screenshots/04-rutbeler.jpg" alt="Kaydırmalı rütbe ekranı" width="200"> |
+
 ## Başlatma
 
 ```bash
@@ -42,6 +48,8 @@ GitHub'a her gönderimde ve pull request'te `.github/workflows/ci.yml` aynı iki
 - `data/workouts.js` hazır programlar. `utils/` doğrulama ve sıralama yardımcıları.
 - `firestore.rules` Firestore güvenlik kuralları. Yayımlama adımları: `docs/firestore-setup.md`.
 - `docs/offline-and-rollback.md` çevrimdışı çalışma ve geri dönüş notları.
+- `docs/gizlilik-politikasi.html` ve `docs/kullanim-kosullari.html` mağazalara verilecek yasal metinler (uygulamadaki `data/legal.js` ile aynı içerik).
+- `docs/screenshots/` README'deki ekran görüntüleri.
 
 ## Veri ve senkronizasyon
 
@@ -51,6 +59,12 @@ Kayıtlar önce cihaza yazılır (Android/iOS: SQLite, web: AsyncStorage) ve bir
 
 EAS ile derlenir: `npx eas-cli@latest build --profile development` (bkz. `eas.json`). `ios/` ve `android/` klasörleri elle düzenlenmez.
 
+Telefona doğrudan kurulabilen Android paketi (APK) için:
+
+```bash
+eas build -p android --profile preview
+```
+
 ## Lisans
 
-Tüm hakları saklıdır. Ayrıntılar için `LICENSE` dosyasına bak.
+Tüm hakları saklıdır.
