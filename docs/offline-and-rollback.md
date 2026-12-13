@@ -16,18 +16,17 @@ Uygulamayı kaldırmadan önce aktarım hatası/bekleyen işlem olmadığını k
 
 ## Geri dönme
 
-Geri dönüş Git dallarıyla yapılır:
+Güncel uygulama `main` dalındadır. 22 Kasım 2026'daki düzeltmelerden önceki hâl `db59624` commit'indedir ("Yedek: düzeltmeler öncesi çalışma ağacının tam durumu").
 
-- `main`: güncel uygulama.
-- `yedek/inceleme-oncesi`: 22 Kasım 2026'daki düzeltmelerden önceki hâl.
-
-Eski hâli denemek için:
+Eski hâli denemek için o commit'ten yerel bir dal oluştur:
 
 ```bash
-git switch yedek/inceleme-oncesi
+git switch -c yedek/inceleme-oncesi db59624
 npm ci
 npx expo start --clear
 ```
+
+Güncel hâle dönmek için: `git switch main`.
 
 Telefon verileri ve Firebase bu işlemle geri alınmaz. Yeni yerel kayıtlar korunur, ancak eski sürüm bunları göstermeyebilir.
 
