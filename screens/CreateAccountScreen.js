@@ -14,11 +14,13 @@ import { auth } from '../firebaseConfig';
 import { radius, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
+// Hesap oluşturmanın faydaları (ekranda liste olarak gösterilir).
 const PERKS = [
   { icon: 'trophy-outline', title: 'Liderlik tablosu', text: 'Rekorlarını paylaş, sıralamaya gir.' },
   { icon: 'cloud-check-outline', title: 'Güvenli yedek', text: 'Telefon değişse de kayıtların kaybolmaz.' },
   { icon: 'cellphone-link', title: 'Her cihazda', text: 'Başka cihazlardan da giriş yapabilirsin.' },
 ];
+// Basit e-posta biçimi kontrolü.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** @param {number} i */
 const enter = i => FadeInDown.delay(60 + i * 70).duration(320).reduceMotion(ReduceMotion.System);
@@ -42,6 +44,7 @@ export default function CreateAccountScreen({ navigation }) {
   const passwordOk = password.length >= 8;
   const canSubmit = emailOk && passwordOk && !busy;
 
+  // Formu gönderir: alanları kontrol eder, misafir hesabı e-posta/şifreye bağlar.
   const submit = async () => {
     if (lock.current || !canSubmit) return;
     const user = auth.currentUser;
@@ -140,6 +143,7 @@ export default function CreateAccountScreen({ navigation }) {
   </SafeAreaView>;
 }
 
+// Ekranın stilleri.
 const getStyles = colors => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

@@ -1,7 +1,11 @@
+// services/persistence.js
+// Telefonda kalıcı kayıt: SQLite veritabanında her hesap için bir satır (hesap verisi) ve yarım antrenman taslağı.
+// Web sürümünde bunun yerine persistence.web.js (AsyncStorage) kullanılır.
 import * as SQLite from 'expo-sqlite';
 
 /** @type {Promise<SQLite.SQLiteDatabase> | undefined} */
 let connection;
+// Veritabanını bir kez açar ve tabloları oluşturur; sonraki çağrılar aynı bağlantıyı kullanır.
 function database() {
   if (!connection) connection = (async () => {
     const db = await SQLite.openDatabaseAsync('knockout-v2.db');
@@ -17,17 +21,17 @@ export async function readAccount(uid) {
 }
 /** @param {string} uid @param {string} payload @returns {Promise<void>} */
 export async function writeAccount(uid, payload) {
-  // One SQLite statement atomically persists data and its pending sync operations.
+  // Veri ve bekleyen eşitleme işlemleri tek SQLite komutuyla, bölünmeden (atomik) yazılır.
   await (await database()).runAsync('INSERT INTO accounts (uid, payload) VALUES (?, ?) ON CONFLICT(uid) DO UPDATE SET payload = excluded.payload', uid, payload);
 }
-// The in-progress workout lives in its own small row, so frequent checkpoints do not
-// rewrite (and re-parse) the whole workout history.
+// Devam eden antrenman ayrı küçük bir satırda durur; böylece sık ara kayıtlar
+// bütün antrenman geçmişini yeniden yazmaz (ve yeniden okumaz).
 /** @param {string} uid @returns {Promise<string | null>} */
 export async function readDraft(uid) {
   const row = await (await database()).getFirstAsync('SELECT payload FROM drafts WHERE uid = ?', uid);
   return row?.payload ?? null;
 }
-/** @param {string} uid @param {string | null} payload null deletes the draft @returns {Promise<void>} */
+/** @param {string} uid @param {string | null} payload null taslağı siler @returns {Promise<void>} */
 export async function writeDraft(uid, payload) {
   const db = await database();
   if (payload === null) await db.runAsync('DELETE FROM drafts WHERE uid = ?', uid);

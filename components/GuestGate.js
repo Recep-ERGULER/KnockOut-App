@@ -23,6 +23,7 @@ export default function GuestGate({ title, body, onCreate, compact = false, icon
   </View>;
 }
 
+// Kartın stilleri.
 const getStyles = colors => StyleSheet.create({
   card: { alignItems: 'center', padding: spacing.lg, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   compact: { padding: spacing.md },

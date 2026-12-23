@@ -1,10 +1,12 @@
 // components/CategoryCard.js
+// Ana sayfadaki program kartı: programın adı, hareket sayısı ve kısa bilgileri gösterir.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useId, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 
+// Programa dokununca onPress çağrılır (ana sayfa detay ekranını açar).
 export default function CategoryCard({ category = {}, onPress }) {
   const { colors, isDarkMode } = useTheme();
   const styles = useMemo(() => getStyles(colors, isDarkMode), [colors, isDarkMode]);
@@ -18,6 +20,7 @@ export default function CategoryCard({ category = {}, onPress }) {
     accessibilityLabel={`${title}. ${category.duration || ''}. ${count} egzersiz. ${category.level || ''}.`}
     accessibilityHint="Programın ayrıntılarını açar"
     style={({ pressed }) => [styles.card, pressed && { transform: [{ scale: 0.985 }], borderColor: accent }]}>
+      
     <View style={styles.clip}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Svg width="100%" height="100%" viewBox="0 0 400 165" preserveAspectRatio="xMidYMid slice">
@@ -49,10 +52,12 @@ export default function CategoryCard({ category = {}, onPress }) {
   </Pressable>;
 }
 
+// Kartın altındaki küçük bilgi etiketi (simge + yazı).
 function Chip({ icon, label, styles }) {
   return <View style={styles.chip}><MaterialCommunityIcons name={icon} size={13} color={styles.chipText.color} /><Text style={styles.chipText}>{label}</Text></View>;
 }
 
+// Tema renklerine göre kartın stilleri.
 const getStyles = (colors, dark) => StyleSheet.create({
   card: { borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: dark ? 0.15 : 0.06, shadowRadius: 7, elevation: 0 },
   clip: { borderRadius: 17, overflow: 'hidden', flexDirection: 'row' },

@@ -1,4 +1,6 @@
 // screens/LeaderboardScreen.js
+// Liderlik tablosu: seçilen hareket için en yüksek rekorları Firestore'dan canlı (onSnapshot) okur.
+// Kullanıcının kendi sırasını gösterir; misafir ve e-postası doğrulanmamış hesaplar tabloyu göremez.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { addDoc, collection, doc, FieldPath, getCountFromServer, getDocFromServer, onSnapshot, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
@@ -16,6 +18,7 @@ import { LEADERBOARD_EXERCISES, leaderboardKey, leaderboardStatus } from '../uti
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
+// Tabloda seçilebilen hareketler.
 const EXERCISES = LEADERBOARD_EXERCISES;
 /** Sıralamada gösterilen kişi sayısı. */
 const LEADERBOARD_LIMIT = 100;
@@ -54,6 +57,7 @@ export default function LeaderboardScreen({ navigation }) {
   );
 }
 
+// Tablonun kendisi: hareket seçimi, liste, kendi sıran.
 function LeaderboardBoard({ navigation }) {
   const { colors, isDarkMode } = useTheme();
   const styles = getStyles(colors);
@@ -101,7 +105,7 @@ function LeaderboardBoard({ navigation }) {
   const [leaderboardData, setLeaderboardData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  // When the shown list came from this device's last copy; null once live data arrives.
+  // Gösterilen liste cihazdaki son kopyadan geldiyse onun tarihi; canlı veri gelince null olur.
   const [cachedAt, setCachedAt] = useState(/** @type {string | null} */ (null));
   const [serverLate, setServerLate] = useState(false);
   const network = useNetworkState();
@@ -116,9 +120,10 @@ function LeaderboardBoard({ navigation }) {
   const themeSilver = isDarkMode ? '#C0C0C0' : '#757575';
   const themeBronze = isDarkMode ? '#CD7F32' : '#A0522D';
 
-  // Animate the list once per selected exercise. The cached list and the live server
-  // list arrive one after another; replaying the entrance for each looked like a flicker.
+  // Liste her hareket için bir kez canlandırılır. Cihazdaki kopya ile sunucudaki canlı liste
+  // arka arkaya gelir; ikisinde de animasyon oynarsa ekran titriyormuş gibi görünür.
   const animatedFor = useRef('');
+  // Liste gelince satırlar sırayla belirir (giriş animasyonu).
   useEffect(() => {
     if (!loading && leaderboardData.length > 0) {
       if (animatedFor.current === selectedExercise) {
@@ -144,7 +149,9 @@ function LeaderboardBoard({ navigation }) {
     }
   }, [loading, leaderboardData, animatedValues, selectedExercise]);
 
+  // Tabloyu yeniden yükler (Tekrar dene butonu).
   const fetchLeaderboard = () => { setLoading(true); setLoadError(''); setServerLate(false); setRetryVersion(value=>value+1); };
+  // Önce cihazdaki son kopya gösterilir, sonra Firestore canlı dinlenir.
   useEffect(() => {
     let active = true, receivedServer = false;
     const uid = auth.currentUser?.uid;
@@ -153,10 +160,10 @@ function LeaderboardBoard({ navigation }) {
       if (!active || receivedServer || !raw) return;
       try {
         const cached = JSON.parse(raw);
-        // Show the last copy at once, quietly. Its date is shown only if live data
-        // does not follow (offline or slow), so online users see no flashing label.
+        // Son kopyayı hemen ve sessizce göster. Tarihi yalnızca canlı veri gelmezse
+        // (çevrimdışı veya yavaş bağlantı) gösterilir; internette olan kullanıcı yanıp sönen yazı görmez.
         setLeaderboardData(cached.data); setLoading(false); setCachedAt(cached.at);
-      } catch { /* Ignore a corrupt cache; keep the live request. */ }
+      } catch { /* Bozuk kopya yok sayılır; canlı istek sürer. */ }
     }).catch(()=>{});
     const timer=setTimeout(()=>{
       if(active && !receivedServer) { setLoading(false); setServerLate(true); setLoadError('Güncel sıralama alınamadı.'); }
@@ -233,6 +240,7 @@ function LeaderboardBoard({ navigation }) {
           : `Listede ilk ${LEADERBOARD_LIMIT} kişi görünür. İlk ${RANK_LIMIT} içindeysen sıranı burada görürsün.`}</Text></View>
     </View>;
 
+  // İlk üç sıra için madalya rozeti.
   const renderRankBadge = (index) => {
     if (index === 0) {
       return (
@@ -263,6 +271,7 @@ function LeaderboardBoard({ navigation }) {
     );
   };
 
+  // Sıraya göre satır kartının görünümü.
   const getCardStyle = (index) => {
     if (index === 0) {
       return { 
@@ -428,6 +437,7 @@ function LeaderboardBoard({ navigation }) {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors) => StyleSheet.create({
   offlineNote: { flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: 16, marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: colors.surfaceRaised },
   offlineNoteText: { color: colors.muted, fontSize: 12, flexShrink: 1 },

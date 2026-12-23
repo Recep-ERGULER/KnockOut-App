@@ -1,5 +1,9 @@
+// services/sync.js
+// Bulut eşitlemesi (Firebase Firestore): cihazdaki bekleyen işlemleri buluta gönderir,
+// diğer cihazlardan gelen değişiklikleri çeker ve profil ile liderlik tablosu kaydını tek bir transaction ile günceller.
 import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, Timestamp, where } from 'firebase/firestore';
 import { auth, db } from '../firebaseConfig';
+import { weightEntries } from '../utils/bodyMetrics';
 import { publicLeaderboardEntry } from '../utils/leaderboard';
 import { getAccount, markPending, updateAccount } from './localStore';
 import { deriveProfile } from './workoutLogic';
@@ -43,6 +47,17 @@ export function sameFields(a, b) {
   const stable = value => JSON.stringify(Object.keys(value || {}).sort().map(key => [key, value[key]]));
   return stable(a) === stable(b);
 }
+/**
+ * İki cihazın kilo kayıtlarını gün gün birleştirir; aynı günde bu cihazdaki değer geçerlidir.
+ * Profildeki kilo birleşen kayıtların en sonuncusu olur (kullanıcı kiloyu sildiyse boş kalır).
+ * @param {Profile} profile @param {Profile | undefined} remote @returns {Profile}
+ */
+export function mergeWeights(profile, remote) {
+  if (!profile.weightLog && !remote?.weightLog) return profile;
+  const weightLog = { ...remote?.weightLog, ...profile.weightLog };
+  const last = weightEntries(weightLog).at(-1);
+  return { ...profile, weightLog, ...(last && profile.weight ? { weight: String(last.kg) } : {}) };
+}
 /** Firestore Timestamp, sayı ya da {seconds, nanoseconds} → milisaniye. @param {unknown} value */
 export function millis(value) {
   const v = /** @type {any} */ (value);
@@ -74,13 +89,13 @@ async function synchronize(uid) {
     const remoteProfile = profileSnapshot.data() || {};
     const profilePending = state.pending.some(op => op.kind === 'profile');
     if (!state.cloudReady) {
-      // Preserve historical cloud PRs without inventing missing workout records.
+      // Buluttaki eski rekorlar korunur; eksik antrenman kaydı uydurulmaz.
       remoteProfile.manualPrs ??= remoteProfile.prs || {};
       remoteProfile.legacyStats ??= remoteProfile.stats || {};
     }
-    state.profile = profilePending ? { ...remoteProfile, ...state.profile,
+    state.profile = profilePending ? mergeWeights({ ...remoteProfile, ...state.profile,
       manualPrs: { ...remoteProfile.manualPrs, ...state.profile.manualPrs },
-      prResetAt: { ...remoteProfile.prResetAt, ...state.profile.prResetAt } } : remoteProfile;
+      prResetAt: { ...remoteProfile.prResetAt, ...state.profile.prResetAt } }, remoteProfile) : remoteProfile;
     const nextCursor = { ...(state.cloudReady ? state.syncCursor : {}) };
     for (const [kind, snapshots] of [['workouts', workoutsSnapshot], ['programs', programsSnapshot]]) {
       // Tam okuma bitti: eski (updatedAt'siz) kayıtlar artık cihazda; bundan sonra yalnızca yeniler istenir.
@@ -106,7 +121,7 @@ async function synchronize(uid) {
   });
 
   const snapshot = await getAccount(uid);
-  // Stable document IDs and deletion tombstones make retries idempotent.
+  // Sabit belge kimlikleri ve silindi işaretleri sayesinde tekrar denemek aynı sonucu verir.
   for (const op of snapshot.pending.filter(item => item.kind !== 'profile')) {
     checkUser(uid);
     const value = op.kind === 'workouts' ? snapshot.workouts.find(w => w.id === op.id) : snapshot.programs.find(p => p.id === op.id);
@@ -114,8 +129,8 @@ async function synchronize(uid) {
     await acknowledge(uid, op);
   }
   const state = await getAccount(uid);
-  // A newer local workout may have arrived while the frozen upload list ran.
-  // Leave its profile operation pending until that workout is uploaded too.
+  // Gönderim sürerken cihazda daha yeni bir antrenman kaydedilmiş olabilir.
+  // O antrenman da gönderilene kadar profil işlemi bekler.
   if (state.pending.some(item => item.kind !== 'profile')) return;
   const op = state.pending.find(item => item.kind === 'profile');
   if (!op) return;
@@ -126,10 +141,10 @@ async function synchronize(uid) {
   await runTransaction(db, async transaction => {
     checkUser(uid);
     const current = await transaction.get(root);
-    // An update from an old in-flight sync must not re-enable sharing. Privacy
-    // is changed only by confirmPrivacy(), never by background workout uploads.
+    // Eski, yarım kalmış bir eşitleme paylaşımı yeniden açmamalı. Gizlilik tercihi
+    // yalnızca confirmPrivacy() ile değişir, arka plandaki antrenman gönderimiyle asla.
     const isPublic = current.data()?.isPublic === true;
-    const next = { ...current.data(), ...profile, isPublic };
+    const next = { ...current.data(), ...mergeWeights(profile, current.data()), isPublic };
     // Belgenin tamamı yazılır (merge yok): merge iç içe haritaları birleştirir, silinen bir rekor
     // (prs/workoutPrs) bulutta kalırdı. `next` mevcut belgeyi zaten içerdiği için başka alan kaybolmaz.
     transaction.set(root, JSON.parse(JSON.stringify(next)));
@@ -144,7 +159,7 @@ async function synchronize(uid) {
 /** Paylaşım tercihini sunucu onayıyla değiştirir. @param {string} uid @param {boolean} isPublic */
 export async function confirmPrivacy(uid, isPublic) {
   checkUser(uid);
-  // Ensure the newest locally saved profile/records are available before sharing.
+  // Paylaşmadan önce cihazdaki en yeni profil ve rekorlar buluta gönderilir.
   await syncAccount(uid);
   checkUser(uid);
   const root = doc(db, 'users', uid);

@@ -1,4 +1,6 @@
 // screens/CreateWorkoutScreen.js
+// Kişisel program oluşturma ekranı: hareket kütüphanesinden hareket seçilir, set/tekrar/dinlenme girilir
+// ve program saveProgram ile kaydedilir (CRUD: Create).
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { getAccount, saveProgram, makeId } from '../services/localStore';
 import { roundSeconds, seconds, validProgram } from '../services/workoutLogic';
@@ -12,6 +14,7 @@ import { auth } from '../firebaseConfig';
 import { spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
+// Program oluşturma ekranı bileşeni.
 export default function CreateWorkoutScreen({ navigation }) {
   const { colors, isDarkMode } = useTheme();
   const styles = getStyles(colors, isDarkMode);
@@ -22,6 +25,7 @@ export default function CreateWorkoutScreen({ navigation }) {
   const [notice, setNotice] = useState(null);
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
+  // Ekranda bilgi/uyarı penceresi gösterir.
   const showNotice = (title, message, type = 'warning') => {
     Keyboard.dismiss();
     setNotice({ title, message, type });
@@ -37,10 +41,12 @@ export default function CreateWorkoutScreen({ navigation }) {
 
   const workoutCategories = getWorkoutCategories();
 
+  // Kütüphanedeki kategoriyi açar veya kapatır.
   const toggleCategory = (categoryId) => {
     setExpandedCategory(expandedCategory === categoryId ? null : categoryId);
   };
 
+  // Kütüphaneden seçilen hareketi programa ekler.
   const handleAddFromLibrary = (exercise) => {
     setSelectedExercises([
       ...selectedExercises,
@@ -59,14 +65,17 @@ export default function CreateWorkoutScreen({ navigation }) {
     ]);
   };
 
+  // Hareketi programdan çıkarır.
   const handleRemoveExercise = (idToRemove) => {
     setSelectedExercises(selectedExercises.filter(ex => ex.id !== idToRemove));
   };
 
+  // Bir hareketin set, tekrar veya dinlenme alanını günceller.
   const handleChange = (id, field, value) => {
     setSelectedExercises(selectedExercises.map(ex => (ex.id === id ? { ...ex, [field]: value } : ex)));
   };
 
+  // Programı doğrular ve kaydeder.
   const handleSave = async () => {
     if (saveLock.current || notice) return;
     if (!title.trim()) {
@@ -87,7 +96,7 @@ export default function CreateWorkoutScreen({ navigation }) {
 
     saveLock.current = true;
     setSaving(true);
-    // Body in its own function, cleanup after try/catch: React Compiler skips `finally`.
+    // Asıl iş ayrı fonksiyonda, temizlik try/catch sonrasında: React Compiler finally içeren kodu atlar.
     const persist = async () => {
       const currentUser = auth.currentUser;
       if (!currentUser) {
@@ -163,7 +172,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Orijinal Header Tasarımı */}
+      {/* Üst başlık */}
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
           <Pressable disabled={saving} onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Geri" hitSlop={8}>
@@ -200,7 +209,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
             />
           </View>
 
-          {/* EKLENEN HAREKETLER (Orijinal Koyu Tasarım & Kapsül Form) */}
+          {/* EKLENEN HAREKETLER: her hareketin set, tekrar ve dinlenme alanları */}
           {selectedExercises.length > 0 && (
             <View style={{ marginBottom: spacing.xl }}>
               <Text style={styles.sectionTitle}>EKLENEN HAREKETLER ({selectedExercises.length})</Text>
@@ -342,6 +351,7 @@ showNotice('Antrenmanın hazır!', `“${title.trim()}” kaydedildi. ${selected
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors, isDarkMode) => StyleSheet.create({
   noticeOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', padding: 24 },
   noticeCard: { backgroundColor: colors.surface, borderRadius: 26, borderWidth: 1, borderColor: colors.border, padding: 24, alignItems: 'center', overflow: 'hidden' },
@@ -381,7 +391,7 @@ const getStyles = (colors, isDarkMode) => StyleSheet.create({
   
   sectionTitle: { ...typography.body, color: colors.muted, fontSize: 13, fontWeight: 'bold', letterSpacing: 1, marginBottom: spacing.md, marginLeft: 4 },
   
-  // Eklenen Hareketler (Tamamen Orijinal Tasarım ile Uygun)
+  // Eklenen hareketler
   exercisesContainer: { gap: spacing.md },
   exerciseCard: { backgroundColor: colors.surface, borderRadius: 16, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
   

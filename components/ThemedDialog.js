@@ -1,4 +1,6 @@
-// Uygulamanın temasına uyan onay penceresi (sistem Alert'i yerine).
+// components/ThemedDialog.js
+// Temaya uygun açılır pencere (Modal): simge, başlık, mesaj ve butonlar.
+// DialogProvider ve diğer ekranlar bu bileşeni kullanır.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -64,6 +66,7 @@ export default function ThemedDialog({ visible, onClose, icon = 'information-out
   );
 }
 
+// Pencerenin stilleri.
 const getStyles = (colors, isDarkMode) => StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.72)', justifyContent: 'center', padding: 24 },
   safe: { width: '100%', maxWidth: 390, alignSelf: 'center' },

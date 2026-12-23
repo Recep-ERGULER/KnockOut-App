@@ -1,8 +1,11 @@
 // screens/ActiveWorkoutScreen.js
+// Canlı antrenman ekranı: hazırlık, raunt/set sayacı, dinlenme, set ve ağırlık kaydı, bitiş ekranı.
+// İlerleme taslak olarak düzenli kaydedilir; uygulama kapansa da antrenman kaldığı yerden devam eder.
+// Bitişte antrenman saveWorkout ile kaydedilir ve puan gösterilir.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -51,6 +54,7 @@ export function selectWorkoutSession(params, draft, programs = []) {
   return { initialDraft, category: runnableProgram(candidate) ? candidate : undefined };
 }
 
+// Ekranın giriş noktası: hesabı okur, başlatılacak programı ve yarım kalan taslağı bulur.
 export default function ActiveWorkoutScreen(props) {
   const { user } = useAccount();
   const { colors } = useTheme();
@@ -79,10 +83,7 @@ export default function ActiveWorkoutScreen(props) {
   return <ActiveSession key={initialDraft?.id || category.id} {...props} uid={user.uid} category={category} initialDraft={initialDraft} />;
 }
 
-/**
- * Duraklatınca içeriği yumuşakça soldurur. Opaklık UI iş parçacığında canlandırılır;
- * JS meşgul olsa bile geçiş takılmaz. Sistemde hareket azaltma açıksa anında değişir.
- */
+// Duraklatılınca içeriği soluklaştıran animasyonlu kapsayıcı.
 function Dimmable({ dimmed, style, children }) {
   const opacity = useSharedValue(dimmed ? 0.25 : 1);
   useEffect(() => {
@@ -99,6 +100,7 @@ function defaultInputs(exercise, sets) {
   return { reps: last?.reps ? String(last.reps) : target ? String(target) : '', kg: last?.weight ? String(last.weight) : '' };
 }
 
+// Antrenmanın kendisi: bütün sayaçlar, setler ve bitiş ekranı burada yönetilir.
 export function ActiveSession({ navigation, category, initialDraft, uid }) {
   // Antrenman boyunca ekran kararmasın: kararırsa uygulama arka plana düşer ve antrenman duraklar.
   useKeepAwake();
@@ -137,6 +139,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     setExitError('');
     setExitVisible(true);
   }, []);
+  // Android geri tuşu: doğrudan çıkmak yerine çıkış onayı sorulur.
   useFocusEffect(useCallback(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       requestExit();
@@ -144,11 +147,12 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     });
     return () => subscription.remove();
   }, [requestExit]));
+  // Çıkış onayı: taslak kaydedilir, sonra önceki ekrana dönülür.
   const confirmExit = async () => {
     if (savingLock.current) return;
     savingLock.current = true;
     setExiting(true);
-    // try/catch without `finally` keeps this component optimizable by React Compiler.
+    // finally kullanılmadı: React Compiler finally içeren bileşenleri optimize edemiyor.
     let ok = false;
     try {
       await saveDraft(uid, snapshot.current);
@@ -178,6 +182,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       </View>
     </Modal>
   );
+  // Ekrandaki durumun anlık kopyası (taslak kaydı için) her değişiklikte güncellenir.
   useEffect(() => {
     const now = Date.now();
     snapshot.current = {
@@ -188,8 +193,8 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     sets, weights,
     };
   }, [sessionId, category, currentIndex, currentSet, isFinished, mode, timeLeft, exerciseTime, globalTime, sets, weights]);
-  // Save after meaningful steps, a moment later: the whole-account write must not land in
-  // the same frame as a button's press animation. Pause/resume alone needs no write.
+  // Önemli adımlardan sonra kısa bir gecikmeyle kaydet: bütün hesabın yazılması butonun
+  // basma animasyonuyla aynı anda olmasın. Yalnızca duraklat/devam et için kayıt gerekmez.
   useEffect(() => {
     if (!uid || saved.current || savingLock.current) return;
     const timer = setTimeout(() => {
@@ -197,6 +202,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     }, 400);
     return () => clearTimeout(timer);
   }, [uid, currentIndex, currentSet, mode, isFinished, weights, sets]);
+  // Her 10 saniyede ve uygulama arka plana geçince taslak kaydedilir.
   useEffect(() => {
     const checkpoint = () => {
       if (uid && !saved.current && !savingLock.current) void saveDraft(uid, snapshot.current).catch(() => setWeightError('İlerleme kaydedilemedi. Tekrar dene.'));
@@ -226,6 +232,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
   const setMax = {};
   for (const set of sets) if (set.weight > 0) setMax[set.name] = Math.max(setMax[set.name] || 0, set.weight);
 
+  // Toplam antrenman süresi: duraklatılmadıkça her saniye artar.
   useEffect(() => {
     let timer = null;
     if (!isFinished && !isPaused) {
@@ -241,6 +248,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
   };
   const nextExercise = exercises[currentIndex + 1];
 
+  // Hazırlık ve dinlenme geri sayımı; süre bitince sıradaki aşamaya geçilir.
   useEffect(() => {
     if (isFinished || isPaused || mode === 'exercise') return;
     const timer = setTimeout(() => {
@@ -259,6 +267,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     return () => clearTimeout(timer);
   }, [mode, timeLeft, isFinished, isPaused, currentSet, totalSets, isLastExercise, nextExercise, sets]);
 
+  // Hareket sırasında geçen süre sayacı.
   useEffect(() => {
     let interval = null;
     if (mode === 'exercise' && !isFinished && !isPaused) {
@@ -287,12 +296,14 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     return [...sets, { ...base, reps, weight: usesWeight && kgText ? Number(kgText) : 0, seconds: exerciseTime, type: 'strength', ...(distance ? { meters: distance } : {}) }];
   };
 
+  // Set sonrası dinlenmeyi başlatır.
   const startRest = () => {
     setTimeLeft(seconds(currentExercise.rest));
     setMode('rest');
     setIsPaused(false);
   };
 
+  // Aynı hareketin bir sonraki setine geçer.
   const handleNextSet = () => {
     if (currentSet < totalSets) {
       setCurrentSet(prev => prev + 1);
@@ -302,6 +313,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     } else handleNextExercise();
   };
 
+  // Bir sonraki harekete geçer; hareket kalmadıysa antrenmanı bitirir.
   const handleNextExercise = (recorded = sets) => {
     if (isLastExercise) setIsFinished(true);
     else {
@@ -314,6 +326,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
     }
   };
 
+  // Ana butona basılınca: hazırlığı atlar, seti bitirir veya dinlenmeyi geçer.
   const handleAction = () => {
     if (isPaused) setIsPaused(false);
     if (mode === 'prepare') {
@@ -333,6 +346,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
   const roundLength = timed ? roundSeconds(currentExercise) : 0;
   const roundLeft = Math.max(0, roundLength - exerciseTime);
   const autoEnded = useRef('');
+  // Süreli rauntta süre dolunca set kendiliğinden biter.
   useEffect(() => {
     if (mode !== 'exercise' || !timed || isPaused || isFinished || roundLength <= 0) return;
     const key = `${currentIndex}-${currentSet}`;
@@ -341,6 +355,7 @@ export function ActiveSession({ navigation, category, initialDraft, uid }) {
       handleAction();
     }
   });
+  // Rauntun son 3 saniyesinde titreşimle uyarır.
   useEffect(() => {
     if (mode === 'exercise' && timed && !isPaused && !isFinished && roundLeft > 0 && roundLeft <= 3) tick();
   }, [roundLeft, mode, timed, isPaused, isFinished]);
@@ -781,7 +796,7 @@ const getStyles = (colors) => StyleSheet.create({
   skipExerciseBtn: { alignItems: 'center', paddingVertical: 8 },
   skipExerciseText: { color: colors.muted, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
 
-  // YENİ: Bitiş Ekranı ve Rekor Defteri Stilleri
+  // Bitiş ekranı ve rekor defteri stilleri
   finishedScroll: { padding: spacing.xl, paddingBottom: spacing.xl * 3 },
   finishedHeader: { alignItems: 'center', marginBottom: spacing.xl },
   trophyWrap: { width: 100, height: 100, borderRadius: 50, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.lg, borderWidth: 2, borderColor: colors.redDark, ...shadows.card },

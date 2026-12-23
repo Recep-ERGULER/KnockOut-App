@@ -1,20 +1,20 @@
 // screens/StatsScreen.js
+// İstatistikler ekranı: antrenman geçmişi kategorilere göre listelenir, toplamlar gösterilir.
+// Tek antrenman veya bütün geçmiş silinebilir (CRUD: Read ve Delete).
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useAccount } from '../components/AccountProvider';
-import { deleteWorkouts, importLegacyHistory } from '../services/localStore';
-
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useDialog } from '../components/DialogProvider';
 import Animated from 'react-native-reanimated';
-import { listLayout, revealIn, revealOut } from '../components/motion';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
+import { useAccount } from '../components/AccountProvider';
+import { useDialog } from '../components/DialogProvider';
+import { listLayout, revealIn, revealOut } from '../components/motion';
+import { getWorkoutCategories } from '../data/workouts';
+import { deleteWorkouts, importLegacyHistory } from '../services/localStore';
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
-// YENİ: getWorkoutCategories'i de içeri aktarıyoruz ki 4 ana kartı çizebilelim
-import { getWorkoutCategories } from '../data/workouts';
 
+// Saniyeyi "12 dk 30 sn" biçimine çevirir.
 const formatDuration = (seconds) => {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -22,11 +22,13 @@ const formatDuration = (seconds) => {
   return `${m} dk`;
 };
 
+// Tarihi Türkçe kısa biçimde yazar.
 const formatDate = (isoString) => {
   const d = new Date(isoString);
   return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
+// İstatistikler ekranı bileşeni.
 export default function StatsScreen() {
   const { colors } = useTheme();
   const styles = getStyles(colors);
@@ -40,25 +42,33 @@ export default function StatsScreen() {
   const categories = [...new Map(history.map(w => [w.categoryId,
     known.find(c => c.id === w.categoryId) || { id: w.categoryId, title: w.categoryTitle || 'Özel program', icon: 'clipboard-edit-outline' }
   ])).values()];
+
+  // Verilen kimlikteki antrenmanları siler.
   const remove = async ids => {
     if (!user) return;
     try { await deleteWorkouts(user.uid,ids); void retrySync(); }
     catch { alert('Silinemedi','Kayıtların korunuyor. Tekrar dene.', undefined, { icon: 'cloud-alert' }); }
   };
+
+  // Onay sorup bütün geçmişi siler.
   const clearAllHistory = () => alert('Antrenman geçmişini sil',
     'Bu hesaptaki antrenmanlar silinecek; antrenmanlardan hesaplanan toplamlar ve rekorlar güncellenecek. Elle girilen rekorların korunur. Bağlantı gelince buluta aktarılır.',
     [{text:'İptal',style:'cancel'},{text:'Tümünü sil',style:'destructive',icon:'trash-can-outline',onPress:()=>remove(history.map(w=>w.id))}],
     { icon: 'trash-can-outline', eyebrow: 'GEÇMİŞİ SİL' });
+
+  // Onay sorup tek antrenmanı siler.
   const deleteSingleWorkout = id => alert('Kaydı sil','Bu antrenman ve toplamlarına katkısı kaldırılacak. Bu işlem geri alınamaz.',
     [{text:'İptal',style:'cancel'},{text:'Sil',style:'destructive',icon:'trash-can-outline',onPress:()=>remove([id])}],
     { icon: 'trash-can-outline', eyebrow: 'ANTRENMANI SİL' });
+
+  // Eski sürümden kalan geçmişi bu hesaba aktarır.
   const importOld = () => alert('Eski geçmiş sana mı ait?',
     'Önceki sürüm geçmişe hesap kimliği eklemiyordu. Yalnızca bu cihazdaki eski kayıtlar sana aitse aktar. Orijinal kopya korunur.',
     [{text:'Vazgeç',style:'cancel'},{text:'Bana ait, aktar',onPress:async()=>{
       try { await importLegacyHistory(user.uid); void retrySync(); } catch(e) { alert('Aktarılamadı',e.message, undefined, { icon: 'cloud-alert' }); }
     }}], { icon: 'history', eyebrow: 'ESKİ GEÇMİŞ' });
 
-  // YENİ: Kategori çubuğuna basıldığında açıp kapatan fonksiyon
+  // Kategoriyi açar veya kapatır.
   const toggleCategory = (categoryId) => {
     setExpandedCategories(prev => ({
       ...prev,
@@ -66,16 +76,17 @@ export default function StatsScreen() {
     }));
   };
 
-  // Kategori içindeki tek bir antrenman kaydını çizen fonksiyon
+  
+  // Tek antrenman kaydını (tarih, süre, setler, günün rekorları) çizer.
   const renderRecordCard = (item, categoryObj) => {
     const hasRecords = item.weights && Object.keys(item.weights).some(k => item.weights[k] !== '');
-    // Bitiş ekranındaki "Günün Rekorları": setlerdeki en yüksek ağırlıktan farklı girilen değerler
-    // set listesinin altında ayrıca gösterilir (aynıysa tekrar yazılmaz).
+    
     const setMaxOf = name => Math.max(0, ...(item.sets || []).filter(set => set.name === name).map(set => Number(set.weight) || 0));
     const dayRecords = item.sets?.length && hasRecords
       ? Object.entries(item.weights).filter(([name, value]) => value !== '' && Number(value) > 0 && !name.toLowerCase().includes('mk-') && Number(value) !== setMaxOf(name))
       : [];
-    // Set satırının değeri: raunt süresi, mesafe ("30 m") veya tekrar; ağırlık varsa yanında.
+
+    
     const setValue = set => {
       const kg = set.weight ? ` × ${set.weight} kg` : '';
       if (set.type === 'round') return `${set.seconds} sn`;
@@ -115,8 +126,8 @@ export default function StatsScreen() {
               const weightVal = item.weights[exId];
               if (!weightVal) return null;
               
-              // Yeni sistemde 'exId' doğrudan hareketin adıdır (Örn: "Deadlift" veya "Bench Press")
-              // Ancak hala eski "mk-" verileri varsa, onları gizlemek için küçük bir kontrol ekliyoruz:
+              // Yeni kayıtlarda 'exId' doğrudan hareketin adıdır (Örn: "Deadlift" veya "Bench Press")
+              // Eski sürümden kalan "mk-" ile başlayan kayıtlar gizlenir:
               if (exId.toLowerCase().includes('mk-')) return null;
 
               return (
@@ -172,8 +183,7 @@ export default function StatsScreen() {
             const categoryHistory = history.filter(h => h.categoryId === category.id);
             const isExpanded = expandedCategories[category.id];
             
-            // Eğer bu kategoride hiç antrenman yapılmamışsa kartı gizleyebiliriz
-            // (İstersen if satırını silip "0 Kayıt" olarak da gösterebilirsin)
+            // Bu kategoride hiç antrenman yoksa kart gösterilmez.
             if (categoryHistory.length === 0) return null;
 
             return (
@@ -220,6 +230,7 @@ export default function StatsScreen() {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.lg, paddingBottom: spacing.sm },

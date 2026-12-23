@@ -1,12 +1,13 @@
 // components/ExerciseItem.js
+// Program detayındaki tek hareket satırı: hareketin adı, set, tekrar, dinlenme ve açıklaması.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { radius, spacing, typography } from '../theme/theme';
-import { useTheme } from '../theme/ThemeContext'; // YENİ
+import { useTheme } from '../theme/ThemeContext';
 
 export default function ExerciseItem({ exercise }) {
-  const { colors } = useTheme(); // YENİ
-  const styles = getStyles(colors); // YENİ
+  const { colors } = useTheme();
+  const styles = getStyles(colors);
   
   const { name, purpose, sets, reps, rest, description } = exercise;
 
@@ -34,6 +35,7 @@ export default function ExerciseItem({ exercise }) {
   );
 }
 
+// Tema renklerine göre satırın stilleri.
 const getStyles = (colors) => StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: spacing.sm + 2 },
   name: { ...typography.title, fontSize: 18, color: colors.text },

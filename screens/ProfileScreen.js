@@ -1,4 +1,6 @@
 // screens/ProfileScreen.js
+// Profil ekranı: isim, kilo, boy, yaş, kütle indeksi, kilo takibi, kişisel rekorlar, gelişim grafiği ve liderlik tablosu paylaşımı.
+// Profil saveProfile ile güncellenir (CRUD: Update).
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNetworkState } from 'expo-network';
 import { useMemo, useState } from 'react';
@@ -6,51 +8,46 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, S
 import { LineChart } from 'react-native-gifted-charts';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAccount } from '../components/AccountProvider';
+import BmiCard from '../components/BmiCard';
 import { useDialog } from '../components/DialogProvider';
 import GuestGate from '../components/GuestGate';
 import VerifyEmailCard from '../components/VerifyEmailCard';
+import WeightTracker from '../components/WeightTracker';
 import { auth } from '../firebaseConfig';
 import { saveProfile } from '../services/localStore';
+import { usePlan } from '../services/plan';
 import { confirmPrivacy } from '../services/sync';
-import { canonicalLeaderboardExercise, LEADERBOARD_EXERCISES, leaderboardRecord, leaderboardStatus } from '../utils/leaderboard';
-import { validAge, validBodyWeight, validHeight, validName } from '../utils/onboardingPlan';
-
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
-import {
-  acceptWeightInput,
-  isValidWeight,
-  WEIGHT_HINT,
-} from '../utils/weightValidation';
-
-
+import { cleanWeightInput, formatNumber, parseBodyWeight } from '../utils/bodyMetrics';
+import { canonicalLeaderboardExercise, LEADERBOARD_EXERCISES, leaderboardRecord, leaderboardStatus } from '../utils/leaderboard';
+import { validAge, validHeight, validName } from '../utils/onboardingPlan';
+import { acceptWeightInput, isValidWeight, WEIGHT_HINT, } from '../utils/weightValidation';
 
 // Türkçe aylar
 const trMonths = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
+// Profil ekranı bileşeni.
 export default function ProfileScreen({ navigation }) {
   const { colors } = useTheme();
   const styles = getStyles(colors);
 
-  const { account, retrySync, isGuest, needsVerification } = useAccount();
+  const { user, account, retrySync, isGuest, needsVerification } = useAccount();
   const alert = useDialog();
+  const { plan } = usePlan(user?.uid);
   const userData = account?.profile || {};
   const loading = !account;
   const isPublic = userData.isPublic === true;
+  // Silinmemiş antrenmanlar (grafik ve rekorlar için).
   const historyData = (account?.workouts || []).filter(w => !w.deleted);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
-  // The switch moves the moment it is tapped; the server confirmation follows in the
-  // background and the switch returns to its old position only if that fails.
   const [pendingPublic, setPendingPublic] = useState(/** @type {boolean | null} */ (null));
   const shownPublic = pendingPublic ?? isPublic;
   const network = useNetworkState();
-  // Yalnızca bağlantı tamamen yoksa çevrimdışı say. Android'de isInternetReachable, internet çalışırken
-  // bile (bazı operatörler, VPN, özel DNS, paylaşılan bağlantı) yanlışlıkla false dönebiliyor.
   const offline = network.isConnected === false;
-  // Once the saved profile shows the new value, stop overriding it (render-time update).
+
   if (pendingPublic !== null && !savingPrivacy && isPublic === pendingPublic) setPendingPublic(null);
 
-  // PROFİL VE PR STATE'LERİ
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [editName, setEditName] = useState('');
   const [editWeight, setEditWeight] = useState('');
@@ -64,14 +61,13 @@ export default function ProfileScreen({ navigation }) {
   const [savingPr, setSavingPr] = useState(false);
   const [weightError, setWeightError] = useState('');
 
+  // Kilo alanına yalnızca geçerli değer (0–600) yazılabilir.
   const changeWeight = (value, previous, setter) => {
-    setWeightError(
-      isValidWeight(value) ? '' : WEIGHT_HINT
-    );
-
+    setWeightError(isValidWeight(value) ? '' : WEIGHT_HINT);
     setter(acceptWeightInput(previous, value));
   };
 
+  // Liderlik tablosunda görünme tercihini değiştirir (sunucu onayıyla).
   const handleTogglePublic = async (newValue) => {
     if (savingPrivacy) return;
     if (offline) {
@@ -97,6 +93,7 @@ export default function ProfileScreen({ navigation }) {
     setSavingPrivacy(false);
   };
 
+  // Profil formunu doğrular ve kaydeder.
   const handleSaveProfile = async () => {
   // Tanıtımla aynı kural: 2–40 karakter.
   if (!validName(editName)) {
@@ -108,8 +105,8 @@ export default function ProfileScreen({ navigation }) {
   if (editAge.trim() && !validAge(editAge.trim())) {
     alert('Yaşını kontrol et', 'Knockout 13 yaş ve üzeri içindir. Yaşını 13–90 arasında gir veya alanı boş bırak.'); return;
   }
-  // Vücut ağırlığı: tanıtımla aynı kural (30–250 kg). Boş bırakılabilir.
-  if (editWeight.trim() && !validBodyWeight(editWeight.trim())) {
+  const newWeight = parseBodyWeight(editWeight);
+  if (editWeight.trim() && newWeight === null) {
     alert('Kilonu kontrol et', 'Kilonu 30–250 kg arasında gir veya alanı boş bırak.'); return;
   }
 
@@ -123,7 +120,7 @@ export default function ProfileScreen({ navigation }) {
         currentUser.uid,
         {
           displayName: editName.trim(),
-          weight: editWeight,
+          weight: newWeight === null ? '' : String(newWeight),
           height: editHeight,
           age: editAge.trim(),
         }
@@ -139,6 +136,7 @@ export default function ProfileScreen({ navigation }) {
   }
   setSaving(false);
 };
+  // Elle düzenlenen kişisel rekoru kaydeder.
   const handleSavePr = async () => {
   if (!isValidWeight(editPrWeight, { required: true })) {
     setWeightError(WEIGHT_HINT);
@@ -171,6 +169,18 @@ export default function ProfileScreen({ navigation }) {
   setSavingPr(false);
 };
 
+  // Profil düzenleme penceresini mevcut bilgilerle açar.
+  const openProfileEditor = () => {
+    const weight = parseBodyWeight(userData?.weight);
+    setWeightError('');
+    setEditName(userData?.displayName || '');
+    setEditWeight(weight === null ? '' : formatNumber(weight));
+    setEditHeight(userData?.height != null ? String(userData.height) : '');
+    setEditAge(userData?.age != null ? String(userData.age) : '');
+    setIsEditModalVisible(true);
+  };
+
+  // Rekor düzenleme penceresini açar.
   const openPrEditModal = (exercise, weight) => {
   setWeightError('');
   setSelectedPrExercise(exercise);
@@ -214,6 +224,7 @@ export default function ProfileScreen({ navigation }) {
     return text ? <Text style={styles.prBoardStatus} numberOfLines={2}>{text}</Text> : null;
   };
 
+  // Kişisel rekorlar listesini çizer.
   const renderPRs = () => {
     const prs = userData?.prs;
     const prArray = Object.entries(prs || {}).filter(([exercise]) => !exercise.toLowerCase().includes('mk-'));
@@ -245,14 +256,7 @@ export default function ProfileScreen({ navigation }) {
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>Savaşçı Profili</Text>
-        <TouchableOpacity onPress={() => {
-          setWeightError('');
-          setEditName(userData?.displayName || '');
-          setEditWeight(userData?.weight != null ? String(userData.weight) : '');
-          setEditHeight(userData?.height != null ? String(userData.height) : '');
-          setEditAge(userData?.age != null ? String(userData.age) : '');
-          setIsEditModalVisible(true);
-        }} style={styles.editButtonIcon} accessibilityRole="button" accessibilityLabel="Profili düzenle">
+        <TouchableOpacity onPress={openProfileEditor} style={styles.editButtonIcon} accessibilityRole="button" accessibilityLabel="Profili düzenle">
           <MaterialCommunityIcons name="pencil" size={24} color={colors.red} />
         </TouchableOpacity>
       </View>
@@ -275,7 +279,7 @@ export default function ProfileScreen({ navigation }) {
                 <View style={styles.physicalStatDivider} />
                 <View style={styles.physicalStat}>
                     <MaterialCommunityIcons name="weight-kilogram" size={20} color={colors.muted} />
-                    <Text style={styles.physicalStatText}>{userData?.weight ? `${userData.weight} kg` : '--'}</Text>
+                    <Text style={styles.physicalStatText}>{userData?.weight ? `${String(userData.weight).replace('.', ',')} kg` : '--'}</Text>
                 </View>
                 <View style={styles.physicalStatDivider} />
                 <View style={styles.physicalStat}>
@@ -284,6 +288,11 @@ export default function ProfileScreen({ navigation }) {
                 </View>
             </View>
           </View>
+
+          {/* VÜCUT KÜTLE İNDEKSİ VE KİLO TAKİBİ */}
+          <BmiCard height={userData?.height} weight={userData?.weight} age={userData?.age} onAddInfo={openProfileEditor}
+            style={{ marginHorizontal: spacing.lg, marginBottom: spacing.lg }} />
+          {!!user && <WeightTracker uid={user.uid} profile={userData} fatLoss={plan?.goalLabel === 'Yağ yakımı'} onChanged={() => { void retrySync(); }} />}
 
           {needsVerification && <View style={{ marginHorizontal: spacing.lg, marginBottom: spacing.md }}><VerifyEmailCard /></View>}
 
@@ -330,7 +339,7 @@ export default function ProfileScreen({ navigation }) {
           </View>
       </ScrollView>
 
-      {/* PROFİL DÜZENLEME MODALI (Aynı kalıyor) */}
+      {/* PROFİL DÜZENLEME MODALI */}
       <Modal visible={isEditModalVisible} animationType="slide" transparent={true} onRequestClose={() => setIsEditModalVisible(false)}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
@@ -356,9 +365,9 @@ export default function ProfileScreen({ navigation }) {
                <TextInput
                     style={styles.input}
                     value={editWeight}
-                    onChangeText={value => setEditWeight(value.replace(/[^0-9]/g, '').slice(0, 3))}
-                    maxLength={3}
-                    keyboardType="number-pad"
+                    onChangeText={value => setEditWeight(cleanWeightInput(value))}
+                    maxLength={5}
+                    keyboardType="decimal-pad"
                     placeholder="30–250"
                     placeholderTextColor={colors.muted}
                   />
@@ -393,7 +402,7 @@ export default function ProfileScreen({ navigation }) {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* PR DÜZENLEME MODALI (Aynı kalıyor) */}
+      {/* REKOR DÜZENLEME PENCERESİ */}
       <Modal visible={isPrModalVisible} animationType="fade" transparent={true} onRequestClose={() => setIsPrModalVisible(false)}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.modalOverlay}>
           <View style={styles.modalContent}>
@@ -433,6 +442,7 @@ export default function ProfileScreen({ navigation }) {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   centerContainer: { flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' },
@@ -446,10 +456,10 @@ const getStyles = (colors) => StyleSheet.create({
   nameText: { ...typography.display, fontSize: 24, color: colors.text, marginBottom: 4 },
   emailText: { ...typography.body, fontSize: 14, color: colors.muted, marginBottom: spacing.lg },
 
-  physicalStatsRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.background, paddingVertical: spacing.sm, paddingHorizontal: spacing.lg, borderRadius: radius.pill, marginBottom: spacing.sm },
+  physicalStatsRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.background, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.pill, marginBottom: spacing.sm, marginHorizontal: -spacing.md },
   physicalStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  physicalStatText: { color: colors.text, fontWeight: 'bold' },
-  physicalStatDivider: { width: 1, height: 20, backgroundColor: colors.border, marginHorizontal: spacing.md },
+  physicalStatText: { color: colors.text, fontWeight: 'bold', fontSize: 13 },
+  physicalStatDivider: { width: 1, height: 20, backgroundColor: colors.border, marginHorizontal: spacing.sm },
 
   leaderboardCard: { backgroundColor: colors.surface, marginHorizontal: spacing.lg, marginBottom: spacing.xl, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
   publicToggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
@@ -460,7 +470,7 @@ const getStyles = (colors) => StyleSheet.create({
   leaderboardBtn: { backgroundColor: colors.red, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: radius.sm, gap: spacing.sm },
   leaderboardBtnText: { color: '#FFF', fontSize: 15, fontWeight: 'bold', letterSpacing: 1 },
 
-  // YENİ: Grafik Stilleri
+  // Grafik stilleri
   chartSection: { marginHorizontal: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, marginBottom: spacing.xl, ...shadows.card },
   chartChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border },
   chartChipActive: { backgroundColor: colors.red, borderColor: colors.red },
@@ -517,8 +527,10 @@ export function progressRecords(history, exercise, days = 0, now = new Date()) {
   }).sort((a, b) => a.date - b.date);
 }
 
+// Kilo değerini Türkçe sayı biçiminde yazar (ör. 72,5).
 const formatKg = value => Number(value.toFixed(2)).toLocaleString('tr-TR');
 
+// Gelişim grafiği: seçilen hareketin ağırlığının zaman içindeki değişimi.
 function ProgressPanel({ history, colors }) {
   const styles = progressStyles(colors);
   const [selected, setSelected] = useState(null);
@@ -526,9 +538,7 @@ function ProgressPanel({ history, colors }) {
   const [width, setWidth] = useState(0);
   const [selectedPoint, setSelectedPoint] = useState(null);
   const [showAll, setShowAll] = useState(false);
-  const exercises = useMemo(() => [...new Set(
-    history.flatMap(workout => Object.keys(workout?.weights || {}))
-  )].filter(name => progressRecords(history, name).length > 0)
+  const exercises = useMemo(() => [...new Set(history.flatMap(workout => Object.keys(workout?.weights || {})))].filter(name => progressRecords(history, name).length > 0)
     .sort((a, b) => a.localeCompare(b, 'tr')), [history]);
   const exercise = exercises.includes(selected) ? selected : exercises[0];
   const records = useMemo(() => progressRecords(history, exercise, days), [history, exercise, days]);
@@ -545,7 +555,7 @@ function ProgressPanel({ history, colors }) {
   const chart = records.map(row => ({ ...row,
     dataPointWidth: 44,
     dataPointHeight: 44,
-    // Let the chart's SVG hit areas handle touches; this layer only draws the marker.
+    
     customDataPoint: () => <View pointerEvents="none" style={styles.pointTarget}>
       <View style={[styles.pointHalo, row.key === selectedPoint && styles.pointHaloSelected]}>
         <View style={[styles.pointDot, { backgroundColor: row.value === best ? '#B78016' : colors.red },
@@ -647,6 +657,7 @@ function ProgressPanel({ history, colors }) {
   </View>;
 }
 
+// Grafik panelinin stilleri.
 const progressStyles = colors => StyleSheet.create({
   card: { marginHorizontal: spacing.lg, padding: 16, marginBottom: spacing.xl, borderRadius: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   heading: { flexDirection: 'row', gap: 12, alignItems: 'center', marginBottom: 12 },

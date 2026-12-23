@@ -1,3 +1,4 @@
+// services/models.js
 // Veri modelinin JSDoc tanımları. Çalışma zamanı doğrulamaları workoutLogic.js içindedir.
 
 /**
@@ -58,6 +59,9 @@
  * @property {string} [displayName]
  * @property {string} [email]
  * @property {string} [weight]
+ * @property {Object<string, number | null>} [weightLog] kilo takibi: gün (YYYY-AA-GG) → kg; null silinmiş kayıt
+ * @property {number | null} [targetWeight] hedef kilo (kg)
+ * @property {number | null} [targetFrom] hedef konduğu andaki kilo (ilerleme çubuğunun başlangıcı)
  * @property {string} [height]
  * @property {string} [age]
  * @property {boolean} [isPublic]

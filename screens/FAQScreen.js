@@ -1,4 +1,6 @@
 // screens/FAQScreen.js
+// Sıkça Sorulan Sorular (SSS / FAQ) ekranı. Ayarlar sekmesinden açılır.
+// Her soruya dokununca cevabı açılır, tekrar dokununca kapanır.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -9,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { radius, shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
+// Soru ve cevap listesi.
 const faqData = [
   {
     "question": "İnternet olmadan kullanabilir miyim?",
@@ -96,12 +99,14 @@ const faqData = [
   }
 ];
 
+// SSS ekranı bileşeni.
 export default function FAQScreen({ navigation }) {
   const { colors } = useTheme();
   const styles = getStyles(colors);
   
   const [expandedIndex, setExpandedIndex] = useState(null);
 
+  // Dokunulan soruyu açar; açıksa kapatır.
   const toggleExpand = (index) => {
     setExpandedIndex(expandedIndex === index ? null : index);
   };
@@ -162,6 +167,7 @@ export default function FAQScreen({ navigation }) {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },

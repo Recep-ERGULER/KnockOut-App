@@ -1,3 +1,5 @@
+// data/workouts.js
+// Hazır antrenman programları (kategoriler ve hareketleri) ve bunları okuyan yardımcı fonksiyonlar.
 // Boks odaklı temassız antrenman şablonları.
 // Teknik kaynak: https://www.englandboxing.org/members/stay-active/
 export const workoutCategories = [
@@ -1187,10 +1189,12 @@ export const workoutCategories = [
 
 // Önceki kimlikler aktif listede korunur.
 export const legacyWorkoutCategories = [];
+// Programları listeleyen ve kimliğe göre bulan yardımcılar.
 export const getWorkoutCategories = () => workoutCategories;
 export const getAllWorkoutCategories = () => [...workoutCategories, ...legacyWorkoutCategories];
 export const getCategoryById = id => getAllWorkoutCategories().find(category => category.id === id);
 
+// Raunt (süreli) hareketin süresini saniyeye çevirir; geçersizse 0.
 export function getRoundDuration(exercise) {
   if (exercise?.trackingType !== 'round') return 0;
   const match = String(exercise.reps || '').trim().match(/^(\d+)\s*(sn|saniye|dk|dakika)?$/i);

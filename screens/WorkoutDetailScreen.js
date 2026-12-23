@@ -1,25 +1,28 @@
 // screens/WorkoutDetailScreen.js
+// Program detay ekranı: programın hareketlerini listeler, antrenmanı başlatır.
+// Kullanıcının kendi programı burada silinebilir (CRUD: Delete, deleted: true işaretiyle).
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { useAccount } from '../components/AccountProvider';
-import CautionBadge from '../components/CautionBadge';
-import ThemedDialog from '../components/ThemedDialog';
-import { useDialog } from '../components/DialogProvider';
-import { saveProgram } from '../services/localStore';
-import { usePlan } from '../services/plan';
-import { exerciseCautions, programCautions } from '../utils/planLogic';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAccount } from '../components/AccountProvider';
+import CautionBadge from '../components/CautionBadge';
+import { useDialog } from '../components/DialogProvider';
 import Tap from '../components/TapPressable';
+import ThemedDialog from '../components/ThemedDialog';
 import { getWorkoutCategories } from '../data/workouts';
+import { saveProgram } from '../services/localStore';
+import { usePlan } from '../services/plan';
 import { shadows, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
+import { exerciseCautions, programCautions } from '../utils/planLogic';
 
+// Program detay ekranı bileşeni.
 export default function WorkoutDetailScreen({ route, navigation }) {
   const { colors, isDarkMode } = useTheme();
   const styles = getStyles(colors, isDarkMode);
   
-  // Arka Plan Mantığı: Özel program hesaptan, hazır program veri dosyasından okunur.
+  // Özel program hesaptan, hazır program veri dosyasından okunur.
   const { account, user } = useAccount();
   // Plandaki ağrı/sakatlık bölgeleri: zorlayan hareketlerde uyarı (engellemez).
   const { plan } = usePlan(user?.uid);
@@ -41,7 +44,7 @@ export default function WorkoutDetailScreen({ route, navigation }) {
     );
   }
 
-  // Akıllı Silme Mantığı: Sadece kullanıcının kendi oluşturduğu programı UID ile siler
+  // Silme: yalnızca kullanıcının kendi oluşturduğu program silinebilir
   const handleDeleteCustomWorkout = () => {
     alert('Programı sil', `“${category.title}” programı silinecek. Geçmişteki antrenman kayıtların korunur.`, [
       { text: 'İptal', style: 'cancel' },
@@ -65,8 +68,11 @@ export default function WorkoutDetailScreen({ route, navigation }) {
 
   // Yarım kalan antrenman varken yeni başlangıç taslağın üzerine yazar; önce sor.
   const draft = account?.draft;
+  // Yeni antrenman başlatır.
   const startNew = () => { setResumePromptVisible(false); navigation.navigate('ActiveWorkout', { categoryId: category.id }); };
+  // Yarım kalan antrenmana devam eder.
   const resumeDraft = () => { setResumePromptVisible(false); navigation.navigate('ActiveWorkout', { resume: 'true' }); };
+  // Başlat butonu: yarım antrenman varsa önce sorar.
   const startWorkout = () => { if (draft) setResumePromptVisible(true); else startNew(); };
   const draftTotal = draft?.program?.exercises?.length || 0;
   const draftMinutes = Math.max(1, Math.round((draft?.elapsed || 0) / 60));
@@ -218,6 +224,7 @@ export default function WorkoutDetailScreen({ route, navigation }) {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors, isDarkMode) => StyleSheet.create({
   draftSummary: { width: '100%', backgroundColor: colors.background, borderRadius: 16, borderWidth: 1, borderColor: colors.border, borderLeftWidth: 4, borderLeftColor: colors.red, padding: 14, gap: 10, marginBottom: 14 },
   draftTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
@@ -235,7 +242,7 @@ const getStyles = (colors, isDarkMode) => StyleSheet.create({
   exerciseNumberText: { color: colors.red, fontSize: 15, fontWeight: '900' },
   container: { flex: 1, backgroundColor: colors.background },
   
-  // Header
+  // Üst başlık
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   headerTitle: { flex: 1, ...typography.display, fontSize: 24, color: colors.text, marginLeft: spacing.md },
   backBtn: { padding: 4, marginLeft: -4 },
@@ -243,7 +250,7 @@ const getStyles = (colors, isDarkMode) => StyleSheet.create({
   
   scrollContent: { padding: spacing.lg, paddingBottom: spacing.lg },
   
-  // Top Info Section
+  // Üst bilgi alanı
   topInfoSection: { marginBottom: spacing.xl },
   titleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md, gap: spacing.md },
   iconBox: { width: 60, height: 60, borderRadius: 16, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
@@ -256,7 +263,7 @@ const getStyles = (colors, isDarkMode) => StyleSheet.create({
   statLabel: { color: colors.muted, fontSize: 12 },
   statDivider: { width: 1, backgroundColor: colors.border, marginVertical: 4 },
   
-  // Exercises
+  // Hareketler
   exercisesContainer: { gap: spacing.lg },
   exerciseCard: { backgroundColor: colors.surface, borderRadius: 22, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
   exerciseName: { flex: 1, ...typography.title, fontSize: 18, color: colors.text, marginBottom: 6 },
@@ -272,7 +279,7 @@ const getStyles = (colors, isDarkMode) => StyleSheet.create({
   
   exerciseDesc: { ...typography.body, fontSize: 14, color: colors.muted, lineHeight: 22 },
   
- // Footer Button (Daha İnce ve Zarif)
+ // Alttaki başlat butonu
   footer: { padding: spacing.md, paddingBottom: spacing.lg, backgroundColor: colors.background, borderTopWidth: 1, borderTopColor: colors.border },
   startBtn: { flexDirection: 'row', backgroundColor: colors.red, paddingVertical: 14, borderRadius: 50, alignItems: 'center', justifyContent: 'center', gap: 8, ...shadows.card, elevation: 4 },
   startBtnText: { color: '#FFF', fontSize: 18, fontWeight: 'bold' }

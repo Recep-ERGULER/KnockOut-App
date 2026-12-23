@@ -33,6 +33,7 @@ export const ONBOARDING_SEEN_KEY = '@onboarding_seen';
 /** Cevaplar en fazla bu kadar süre bekler; daha geç açılan hesaba uygulanmaz. */
 export const ONBOARDING_ANSWERS_TTL_MS = 24 * 60 * 60 * 1000;
 
+// Soru turları (raunt) ve isimleri.
 export const ROUNDS = ['SEN', 'HEDEF', 'ANTRENMAN'];
 
 /** @type {Question[]} */
@@ -43,7 +44,7 @@ export const QUESTIONS = [
   { id: 'goal', round: 2, kind: 'single', title: 'Antrenmanla neyi başarmak istiyorsun?', subtitle: 'Planını bu hedefe göre kuracağım.', options: [
     { id: 'technique', label: 'Boks tekniğini öğrenmek', hint: 'Gard, jab, ayak oyunu', icon: 'boxing-glove', note: 'Temel önce gelir. İlk haftalar duruş, denge ve düz yumruklar üzerine olacak.' },
     { id: 'conditioning', label: 'Kondisyonumu artırmak', hint: 'Raunt sonuna kadar nefes', icon: 'heart-pulse', note: 'Raunt–dinlenme düzeninde çalışacağız; nefesin her hafta biraz daha uzun dayanacak.' },
-    { id: 'fatloss', label: 'Yağ yakıp forma girmek', hint: 'Tempolu, terleten seanslar', icon: 'fire', note: 'Boks en çok kalori yakan sporlardan. Tempoyu adım adım artırırız.' },
+    { id: 'fatloss', label: 'Yağ yakıp forma girmek', hint: 'Tempolu, terleten seanslar', icon: 'fire', note: 'Boks en çok kalori yakan sporlardan. Tempoyu adım adım artırırız. Kilonun değişimini Profil sekmesindeki kilo takibinden izleyebilirsin.' },
     { id: 'power', label: 'Güç ve patlayıcılık', hint: 'Daha sert, daha hızlı', icon: 'lightning-bolt', note: 'Güç bacaktan ve gövdeden gelir. Kuvvet ve core çalışmalarını öne alacağım.' },
   ] },
   { id: 'experience', round: 2, kind: 'single', title: 'Boks tecrüben ne kadar?', options: [
@@ -125,6 +126,7 @@ export function toggleMulti(question, current, id) {
   return [...list.filter(x => !exclusive.has(x)), id];
 }
 
+// Cevapları ekranda gösterilecek seviye ve hedef adlarına çevirir.
 const LEVEL_BY_EXPERIENCE = { none: 'Başlangıç', some: 'Başlangıç', regular: 'Orta', fighter: 'İleri' };
 const GOAL_LABEL = { technique: 'Teknik', conditioning: 'Kondisyon', fatloss: 'Yağ yakımı', power: 'Güç' };
 
@@ -200,6 +202,7 @@ export const WEEKDAY_PRESETS = [
   { id: 'weekdays', label: 'Hafta içi', days: [0, 1, 2, 3, 4] },
   { id: 'every', label: 'Her gün', days: [0, 1, 2, 3, 4, 5, 6] },
 ];
+// Eski kayıtlarda gün sayısı varsa kullanılan örnek hafta düzenleri.
 const DEFAULT_PATTERN = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6] };
 
 /**

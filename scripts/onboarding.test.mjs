@@ -1,8 +1,11 @@
+// scripts/onboarding.test.mjs
+// Otomatik test (npm test): tanıtım soruları, yaş/isim kontrolleri, plan önerisi, puan ve haftalık hedef.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
+// Test edilen dosyalar doğrudan yüklenir.
 const root = path.resolve(import.meta.dirname, '..');
 const plan = await import('../utils/onboardingPlan.js');
 const { workoutCategories, legacyWorkoutCategories } = await import('../data/workouts.js');

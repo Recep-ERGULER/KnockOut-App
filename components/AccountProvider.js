@@ -1,7 +1,11 @@
+// components/AccountProvider.js
+// Oturum ve hesap bilgisini bütün uygulamaya dağıtan sağlayıcı (React Context).
+// Firebase oturumunu dinler, cihazdaki hesap verisini yükler, internet gelince buluta eşitler.
+// Ekranlar bu bilgilere useAccount() hook'u ile ulaşır.
+import * as Network from 'expo-network';
 import { onAuthStateChanged, onIdTokenChanged, signOut } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
-import * as Network from 'expo-network';
 import { auth } from '../firebaseConfig';
 import { getAccount, initializeLocal, subscribeLocal } from '../services/localStore';
 import { syncAccount } from '../services/sync';
@@ -27,11 +31,11 @@ import { syncAccount } from '../services/sync';
 const Context = createContext(null);
 const FIRST_CHECK_MS = 15000;
 const MAX_DELAY_MS = 300000;
-// Wait a moment after the connection returns: DNS and captive portals often need it.
+// Bağlantı geri gelince biraz bekle: DNS ve giriş sayfalı ağlar (otel, okul Wi-Fi) buna ihtiyaç duyar.
 const RECONNECT_DELAY_MS = 1500;
 
 /** @param {{ isConnected?: boolean, isInternetReachable?: boolean } | null | undefined} state */
-// isInternetReachable kullanılmaz: Android'de internet varken de false dönebiliyor ve eşitlemeyi durduruyordu.
+
 const isOnline = state => state?.isConnected !== false;
 
 /** @param {{ children: import('react').ReactNode }} props */
@@ -64,6 +68,7 @@ export function AccountProvider({ children }) {
   // sunucuya sorarız; hesap yoksa oturum kapatılır ve kullanıcı karşılama ekranına döner.
   // İnternet yoksa hiçbir şey yapılmaz.
   const signedInUid = user?.uid;
+  // Hesabın sunucuda hâlâ var olup olmadığını kontrol eder (yukarıdaki açıklama).
   useEffect(() => {
     if (!signedInUid) return;
     const verifyAccount = async () => {
@@ -80,7 +85,8 @@ export function AccountProvider({ children }) {
     const sub = AppState.addEventListener('change', value => { if (value === 'active') void verifyAccount(); });
     return () => sub.remove();
   }, [signedInUid]);
-  // Uygulama öne geldiğinde (ör. e-postadaki bağlantıdan dönünce) kendiliğinden kontrol et.
+  
+  // E-posta doğrulaması bekleniyorsa, uygulama öne gelince doğrulanıp doğrulanmadığına bakılır.
   useEffect(() => {
     if (!needsVerification) return;
     const sub = AppState.addEventListener('change', value => { if (value === 'active') void checkVerification(); });
@@ -91,8 +97,6 @@ export function AccountProvider({ children }) {
   const retrySync = useCallback(async () => {
     if (!uid) return false;
     setSyncing(true);
-    // No `finally`: React Compiler skips functions that use it, and this provider
-    // re-renders every screen that reads the account.
     let ok = false;
     try {
       await syncAccount(uid);
@@ -107,6 +111,7 @@ export function AccountProvider({ children }) {
     if (ok && auth.currentUser?.uid === uid) setSyncError('');
     return ok;
   }, [uid]);
+  // Kullanıcı değişince cihazdaki hesap verisini yükler; yerel veri değişince yeniden okur.
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
@@ -121,11 +126,9 @@ export function AccountProvider({ children }) {
     else void refresh();
     return () => { alive = false; unsubscribe(); };
   }, [uid, user?.email, retrySync]);
+  // Arka plan eşitlemesi: hata olursa giderek artan aralıklarla yeniden dener.
   useEffect(() => {
     if (!uid) return;
-    // Sync triggers: the connection coming back (immediately), the app returning to the
-    // foreground, and a fallback loop while something is waiting. The loop backs off after
-    // failures (15 s → 5 min) and sleeps while the phone is known to be offline.
     let failures = 0;
     let online = true;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -153,7 +156,7 @@ export function AccountProvider({ children }) {
       const wasOnline = online;
       online = isOnline(state);
       if (!wasOnline && online) {
-        // Back online: forget the backoff and upload right away.
+        // İnternet geri geldi: bekleme süresini sıfırla ve hemen gönder.
         failures = 0;
         clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => { if (alive) void attempt(); }, RECONNECT_DELAY_MS);

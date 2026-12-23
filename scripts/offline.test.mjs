@@ -1,3 +1,5 @@
+// scripts/offline.test.mjs
+// Otomatik test (npm test): çevrimdışı kayıt, eşitleme, rekorlar ve liderlik tablosu kuralları.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +8,9 @@ import test from 'node:test';
 import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '..');
+// Nesneyi düz JSON kopyasına çevirir (karşılaştırma için).
 const plain = value => JSON.parse(JSON.stringify(value));
+// Firebase ve depolama yerine sahte (mock) sürümlerle test ortamı kurar.
 function fixture() {
   const disk = new Map(), drafts = new Map(), legacy = new Map(), cloud = new Map(), modules = new Map();
   const auth = { currentUser: { uid: 'alice', emailVerified: true, isAnonymous: false } };
@@ -67,6 +71,7 @@ function fixture() {
   }
   return { store: load('./services/localStore'), logic: load('./services/workoutLogic'), sync: load('./services/sync'), utils: load('./utils/leaderboard'), disk, drafts, legacy, cloud, auth, control };
 }
+// Test için örnek antrenman kaydı.
 const workout = id => ({ id, date: '2026-10-31T12:00:00Z', categoryId: 'custom', categoryTitle: 'Test', duration: 60, weights: { Squat: 100 }, sets: [{ exerciseId: 'squat', name: 'Squat', set: 1, reps: 5, weight: 100, seconds: 0, type: 'strength' }] });
 
 test('duplicate taps save one record; accounts remain isolated; deletion recalculates volume and PR', async () => {
@@ -274,4 +279,37 @@ test('sync reads only changed records after the first full read', async () => {
   assert.equal(after.workouts.map(w => w.id).sort().join(','), 'one,two');
   assert.equal(after.profile.stats.totalWorkouts, 2);
   assert.equal(f.cloud.get('users/alice').stats.totalWorkouts, 2);
+});
+
+test('kilo takibi: profil kilosu son kayıttır, silme ve iki cihaz birleşmesi veri kaybettirmez', async () => {
+  const f = fixture();
+  const { dayKey, shiftDay } = await import('../utils/bodyMetrics.js');
+  const today = dayKey(), week = shiftDay(today, -7), yesterday = shiftDay(today, -1);
+  const profile = async () => plain((await f.store.getAccount('alice')).profile);
+  await f.store.saveProfile('alice', { weight: '80', height: '180' });
+  assert.deepEqual((await profile()).weightLog, { [today]: 80 });
+  // Kilo değişmeden profil kaydetmek yeni tartı sayılmaz.
+  await f.store.saveWeight('alice', today, null);
+  await f.store.saveProfile('alice', { weight: '80', displayName: 'Ada' });
+  assert.deepEqual((await profile()).weightLog, { [today]: null });
+  // Geçmiş tarihli kayıt, daha yeni kayıt varken güncel kiloyu değiştirmez.
+  await f.store.saveWeight('alice', today, 78.4);
+  await f.store.saveWeight('alice', week, 81);
+  assert.equal((await profile()).weight, '78.4');
+  await assert.rejects(f.store.saveWeight('alice', shiftDay(today, 1), 78));
+  await assert.rejects(f.store.saveWeight('alice', today, 900));
+  await f.sync.syncAccount('alice');
+  // Diğer cihaz dünü ekler; bu cihazda çevrimdışı bugünün kaydı düzeltilir.
+  const cloud = f.cloud.get('users/alice');
+  f.cloud.set('users/alice', { ...cloud, weightLog: { ...cloud.weightLog, [yesterday]: 79 } });
+  await f.store.saveWeight('alice', today, 78);
+  await f.sync.syncAccount('alice');
+  assert.deepEqual((await profile()).weightLog, { [week]: 81, [yesterday]: 79, [today]: 78 });
+  assert.deepEqual(plain(f.cloud.get('users/alice').weightLog), { [week]: 81, [yesterday]: 79, [today]: 78 });
+  // Son kayıt silinince güncel kilo bir öncekine döner; silme buluttan geri gelmez.
+  await f.store.saveWeight('alice', today, null);
+  await f.sync.syncAccount('alice');
+  assert.equal((await profile()).weight, '79');
+  assert.equal(f.cloud.get('users/alice').weight, '79');
+  assert.equal((await profile()).weightLog[today], null);
 });

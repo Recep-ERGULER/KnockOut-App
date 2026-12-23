@@ -33,6 +33,7 @@ export default function PlanCard({ uid, plan, ready, workouts, onOpenProgram }) 
   const [limits, setLimits] = useState(/** @type {string[]} */ ([]));
   const [error, setError] = useState('');
 
+  // Gün seçme penceresini mevcut plan günleriyle açar.
   const openEditor = () => {
     setDays(plan?.weekDays || [0, 2, 4]);
     setLimits(plan?.limits || []);
@@ -177,6 +178,7 @@ export default function PlanCard({ uid, plan, ready, workouts, onOpenProgram }) 
   );
 }
 
+// Kartın stilleri.
 const getStyles = (/** @type {any} */ colors) => StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.md, marginBottom: spacing.lg, ...shadows.card },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },

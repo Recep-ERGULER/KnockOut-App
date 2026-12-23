@@ -1,3 +1,6 @@
+// services/workoutLogic.js
+// Antrenman kuralları (saf fonksiyonlar): tekrar/süre metinlerini çözme, sayaç durumları,
+// taslaktan antrenman oluşturma, rekorları hesaplama ve program doğrulama. Testler doğrudan çağırır.
 /** @typedef {import('./models').Draft} Draft */
 /** @typedef {import('./models').Exercise} Exercise */
 /** @typedef {import('./models').Profile} Profile */

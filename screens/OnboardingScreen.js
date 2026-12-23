@@ -1,5 +1,5 @@
 // screens/OnboardingScreen.js
-// Uygulamaya ilk girişte: tanıtım → 3 rauntluk kısa sorular → "köşen planını hazırlıyor" → kişisel plan.
+// Uygulamaya ilk girişte: tanıtım → kısa sorular → "köşen planını hazırlıyor" → kişisel plan.
 // Plan ekranından kullanıcı hesap oluşturabilir ya da misafir olarak (Firebase anonim oturum) devam eder;
 // misafir sonradan Ayarlar/Profil'den hesap açtığında aynı kimlik korunur, verileri kaybolmaz.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -11,16 +11,18 @@ import Animated, { FadeIn, FadeInRight, ReduceMotion, useReducedMotion } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
+import { useDialog } from '../components/DialogProvider';
+import BmiCard from '../components/BmiCard';
 import OnboardingHero from '../components/OnboardingHero';
 import Tap from '../components/TapPressable';
-import { useDialog } from '../components/DialogProvider';
 import { getCategoryById } from '../data/workouts';
 import { auth } from '../firebaseConfig';
+import { applyOnboardingToProfile } from '../services/onboardingProfile';
 import { radius, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
-import { applyOnboardingToProfile } from '../services/onboardingProfile';
-import { buildPlan, isAnswered, ONBOARDING_KEY, ONBOARDING_SEEN_KEY, QUESTIONS, ROUNDS, toggleMulti, toggleWeekDay, WEEKDAY_NAMES, WEEKDAY_PRESETS, WEEKDAYS, validAge, validBodyWeight, validHeight, validName } from '../utils/onboardingPlan';
+import { buildPlan, isAnswered, ONBOARDING_KEY, ONBOARDING_SEEN_KEY, QUESTIONS, ROUNDS, toggleMulti, toggleWeekDay, validAge, validBodyWeight, validHeight, validName, WEEKDAY_NAMES, WEEKDAY_PRESETS, WEEKDAYS } from '../utils/onboardingPlan';
 
+// Sorular arası geçiş animasyonları.
 const stepIn = FadeInRight.duration(220).reduceMotion(ReduceMotion.System);
 const fadeIn = FadeIn.duration(260).reduceMotion(ReduceMotion.System);
 
@@ -47,6 +49,7 @@ export default function OnboardingScreen({ navigation }) {
   const question = QUESTIONS[step];
   const plan = buildPlan(answers);
 
+  // Geri: soruda bir önceki soruya, ilk soruda tanıtıma döner.
   const goBack = () => {
     if (phase === 'quiz') { if (step > 0) setStep(step - 1); else setPhase('intro'); return true; }
     if (phase === 'plan') { setPhase('quiz'); setStep(QUESTIONS.length - 1); return true; }
@@ -58,11 +61,13 @@ export default function OnboardingScreen({ navigation }) {
     return () => sub.remove();
   });
 
+  // Sıradaki soruya geçer; son sorudan sonra plan hazırlanır.
   const next = () => {
     if (step < QUESTIONS.length - 1) setStep(step + 1);
     else setPhase('building');
   };
 
+  // Tanıtım cevaplarını cihaza kaydeder (hesap açılınca profile yazılır).
   function saveProfile() {
     return AsyncStorage.multiSet([
       [ONBOARDING_SEEN_KEY, '1'],
@@ -72,11 +77,13 @@ export default function OnboardingScreen({ navigation }) {
   // Plan ekranına ulaşıldığı an tamamlanmış sayılır.
   useEffect(() => { if (phase === 'plan') void saveProfile(); });
 
+  // Cevapları kaydedip e-postalı hesap oluşturma ekranına gider.
   const createAccount = async () => {
     await saveProfile();
     navigation.navigate('Login', { mode: 'register' });
   };
 
+  // Cevapları kaydedip misafir (anonim) oturum açar.
   const continueAsGuest = async () => {
     if (guestBusy) return;
     setGuestBusy(true);
@@ -188,7 +195,7 @@ export default function OnboardingScreen({ navigation }) {
     </SafeAreaView>;
   }
 
-  // phase === 'quiz'
+  // Soru aşaması (phase === 'quiz')
   const value = answers[question.id];
   const answered = isAnswered(question, answers);
   const roundSteps = QUESTIONS.filter(q => q.round === question.round);
@@ -242,12 +249,16 @@ export default function OnboardingScreen({ navigation }) {
           {!!answers.name && !validName(answers.name) && <Text style={styles.fieldHint}>En az 2 karakter yaz.</Text>}
         </View>}
 
-        {question.kind === 'body' && <View style={styles.fieldRow}>
+        {question.kind === 'body' && <><View style={styles.fieldRow}>
           <NumberField styles={styles} colors={colors} label="Boy" unit="cm" value={String(answers.height || '')} placeholder="175" maxLength={3}
             onChange={text => setDigits('height', text, 3)} invalid={!!answers.height && !validHeight(answers.height)} hint="50–250 cm" autoFocus />
           <NumberField styles={styles} colors={colors} label="Kilo" unit="kg" value={String(answers.weight || '')} placeholder="75" maxLength={3}
             onChange={text => setDigits('weight', text, 3)} invalid={!!answers.weight && !validBodyWeight(answers.weight)} hint="30–250 kg" />
-        </View>}
+        </View>
+        {/* Kütle indeksi: iki değer de geçerli olunca hesaplanıp görünür. */}
+        {answered && <Animated.View entering={fadeIn}>
+          <BmiCard compact height={String(answers.height)} weight={String(answers.weight)} age={String(answers.age || '')} style={{ marginTop: spacing.md }} />
+        </Animated.View>}</>}
 
         {question.kind === 'age' && <View style={[styles.fieldRow, { justifyContent: 'center' }]}>
           <NumberField styles={styles} colors={colors} label="Yaş" unit="yaş" value={String(answers.age || '')} placeholder="25" maxLength={2}
@@ -351,10 +362,12 @@ function BuildingView({ styles, colors, plan, answers, onDone }) {
   const reduced = useReducedMotion();
   const [percent, setPercent] = useState(0);
   const done = useRef(false);
+  // Yükleme halkası: yüzde düzenli aralıklarla artar.
   useEffect(() => {
     const tick = setInterval(() => setPercent(p => Math.min(300, p + (reduced ? 25 : 3))), 40);
     return () => clearInterval(tick);
   }, [reduced]);
+  // Halka dolunca kısa bir süre sonra plan ekranına geçilir.
   useEffect(() => {
     if (percent >= 300 && !done.current) { done.current = true; const t = setTimeout(onDone, 450); return () => clearTimeout(t); }
   }, [percent, onDone]);
@@ -430,6 +443,7 @@ function WeekdayPicker({ styles, colors, days, onChange }) {
   </View>;
 }
 
+// Planın haftalık gün şeridi.
 function WeekStrip({ styles, days }) {
   return <View style={styles.weekRow}>
     {WEEKDAYS.map((d, i) => {
@@ -444,6 +458,7 @@ function WeekStrip({ styles, days }) {
   </View>;
 }
 
+// Plan ekranındaki tek bilgi kutusu (etiket + değer).
 function Stat({ styles, label, value, last = false }) {
   return <View style={[styles.stat, !last && styles.statDivider]}>
     <Text style={styles.statLabel}>{label}</Text>
@@ -451,6 +466,7 @@ function Stat({ styles, label, value, last = false }) {
   </View>;
 }
 
+// Ekranın ana kırmızı butonu.
 function PrimaryButton({ label, icon, onPress, disabled = false, styles }) {
   return <Tap onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
     style={[styles.primary, disabled && styles.primaryDisabled]}>
@@ -459,6 +475,7 @@ function PrimaryButton({ label, icon, onPress, disabled = false, styles }) {
   </Tap>;
 }
 
+// Ekranın stilleri.
 const getStyles = (colors, isDarkMode) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   // Tanıtım

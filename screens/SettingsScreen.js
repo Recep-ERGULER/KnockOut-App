@@ -1,24 +1,23 @@
 // screens/SettingsScreen.js
+// Ayarlar ekranı: tema seçimi, SSS ve yasal metinler, çıkış yapma ve hesabı kalıcı silme.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { useState } from 'react';
-import ThemedDialog from '../components/ThemedDialog';
-import { deleteAccountEverywhere } from '../services/deleteAccount';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { useNetworkState } from 'expo-network';
+import { signOut } from 'firebase/auth';
+import { useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAccount } from '../components/AccountProvider';
 import { useDialog } from '../components/DialogProvider';
 import Tap from '../components/TapPressable';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import ThemedDialog from '../components/ThemedDialog';
+import { auth } from '../firebaseConfig';
+import { deleteAccountEverywhere } from '../services/deleteAccount';
+import { discardOnboardingAnswers } from '../services/onboardingProfile';
 import { radius, spacing, typography } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
-
-// Çıkış yapmak için Firebase araçları
-import { signOut } from 'firebase/auth';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ONBOARDING_KEY, ONBOARDING_SEEN_KEY } from '../utils/onboardingPlan';
-import { discardOnboardingAnswers } from '../services/onboardingProfile';
-import { auth } from '../firebaseConfig';
 
 
 /** @type {{ mode: 'system' | 'light' | 'dark', label: string, icon: any }[]} */
@@ -28,6 +27,7 @@ const THEME_OPTIONS = [
   { mode: 'dark', label: 'Koyu', icon: 'moon-waning-crescent' },
 ];
 
+// Ayarlar ekranı bileşeni.
 export default function SettingsScreen({ navigation }) {
   const { isDarkMode, themeMode, setThemeMode, colors } = useTheme();
   
@@ -41,28 +41,26 @@ export default function SettingsScreen({ navigation }) {
   const pendingCount = account?.pending.length || 0;
   const version = Constants.expoConfig?.version || '1.0.0';
   const network = useNetworkState();
-  // Yalnızca bağlantı tamamen yoksa çevrimdışı say. Android'de isInternetReachable, internet çalışırken
-  // bile (bazı operatörler, VPN, özel DNS, paylaşılan bağlantı) yanlışlıkla false dönebiliyor.
   const offline = network.isConnected === false;
+
   const syncText = localError
     || (offline ? (pendingCount
       ? `İnternet yok. ${pendingCount} değişiklik bu cihazda güvende; bağlantı gelince otomatik aktarılacak.`
       : 'İnternet yok. Kayıtların bu cihazda; bağlantı gelince otomatik aktarılır.')
     : syncError || (syncing ? 'Aktarılıyor…' : pendingCount ? `${pendingCount} değişiklik buluta aktarılmayı bekliyor.` : 'Tüm kayıtlar buluta aktarıldı.'));
 
+  // Oturumu kapatır.
   const signOutNow = async () => {
     try {
       await signOut(auth);
-      // Bekleyen tanıtım cevapları bir sonraki hesaba geçmesin.
       await discardOnboardingAnswers();
-      // Expo Router's auth guard removes protected screens. Local data stays scoped to UID.
     } catch (error) {
       console.error("Çıkış hatası:", error);
       alert('Çıkış yapılamadı', 'Tekrar dene.');
     }
   };
-  // Misafir çıkışı: kimsenin bir daha ulaşamayacağı kayıtlar bulutta sahipsiz kalmasın diye
-  // misafir hesabı ve verileri silinir. İnternet yoksa yalnızca oturum kapatılabilir.
+  
+  // Misafir çıkışı: misafir hesabın verileri silinir, çünkü o kimliğe bir daha dönülemez.
   const guestSignOut = async () => {
     try {
       await deleteAccountEverywhere({ keepOnboarding: true });
@@ -93,7 +91,9 @@ export default function SettingsScreen({ navigation }) {
       { text: 'Çıkış yap', style: 'destructive', icon: 'logout', onPress: () => { void signOutNow(); } },
     ], { icon: unsynced ? 'cloud-upload-outline' : 'logout', eyebrow: 'HESAP' });
   };
+  // Hesap silme penceresini açar.
   const openDelete = () => { setDeletePassword(''); setDeleteError(''); setDeleteVisible(true); };
+  // Hesabı ve bütün verileri kalıcı siler (e-postalı hesapta şifre istenir).
   const confirmDelete = async () => {
     if (deleting) return;
     if (!isGuest && !deletePassword) { setDeleteError('Devam etmek için şifreni gir.'); return; }
@@ -157,7 +157,7 @@ export default function SettingsScreen({ navigation }) {
         </View>
       </View>
 
-      {/* YENİ EKLENEN BÖLÜM: DESTEK VE S.S.S */}
+      {/* DESTEK VE S.S.S BÖLÜMÜ */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>DESTEK</Text>
         <TouchableOpacity 
@@ -281,6 +281,7 @@ export default function SettingsScreen({ navigation }) {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: { padding: spacing.lg, paddingBottom: spacing.sm },

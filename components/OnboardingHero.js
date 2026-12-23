@@ -9,12 +9,13 @@ import Svg, { Circle } from 'react-native-svg';
 import { radius } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 
+// Animasyonlu SVG halka ve kartlardaki örnek değerler (raunt süresi, haftalık çubuklar).
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const RING = 60;
 const R = 25;
 const CIRC = 2 * Math.PI * R;
 const ROUND_SECONDS = 180;
-const DEMO_MS = 15000; // gösterimde 3 dakikalık raunt 15 saniyede biter
+const DEMO_MS = 15000;
 const WEEK = [{ d: 'Pt', h: 0.6, on: true }, { d: 'Sa', h: 0.9, on: true }, { d: 'Ça', h: 0.25 }, { d: 'Pe', h: 0.75, on: true }, { d: 'Cu', h: 0.2 }, { d: 'Ct', h: 0.2 }, { d: 'Pz', h: 0.2 }];
 
 /** @param {number} s */
@@ -22,6 +23,7 @@ const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 /** @param {number} i */
 const enter = i => FadeInDown.delay(120 + i * 140).duration(420).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System);
 
+// Üç kartı sırayla kaydırarak getiren görsel bileşen.
 export default function OnboardingHero() {
   const { colors } = useTheme();
   const styles = getStyles(colors);
@@ -100,6 +102,7 @@ export default function OnboardingHero() {
   </View>;
 }
 
+// Kartların stilleri.
 const getStyles = colors => StyleSheet.create({
   stage: { width: 330, height: 330, alignSelf: 'center' },
   card: { position: 'absolute' },

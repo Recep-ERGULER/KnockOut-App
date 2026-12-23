@@ -1,5 +1,7 @@
-
-// Only these records may leave the private user profile.
+// utils/leaderboard.js
+// Liderlik tablosu kuralları (saf fonksiyonlar): hangi hareketler tabloya girer, vücut ağırlığına göre
+// üst sınır ve tabloya gönderilecek herkese açık kayıt.
+// Yalnızca bu hareketlerin rekorları kişisel profilden çıkıp tabloya gidebilir.
 export const LEADERBOARD_EXERCISES = [
   'Squat',
   'Ağır Deadlift',
@@ -7,6 +9,7 @@ export const LEADERBOARD_EXERCISES = [
   'Ağırlıklı Barfiks (Pull-up)',
   'Farmer’s Walk (Çift El)',
 ];
+// Firestore'da kullanılan hareket anahtarları (aynı sırayla).
 export const LEADERBOARD_KEYS = ['squat', 'deadlift', 'bench_press', 'weighted_pullup', 'farmers_walk'];
 export const leaderboardKey = name => LEADERBOARD_KEYS[LEADERBOARD_EXERCISES.indexOf(name)];
 // Programlarda aynı hareket farklı yazılabiliyor; bu adlar da aynı sıralamaya sayılır.
@@ -48,8 +51,6 @@ export function leaderboardCap(profile, exercise) {
 }
 
 /**
- * Tabloya gidecek değer: yalnızca antrenmanda kaydedilen rekor (elle girilen sayılmaz),
- * vücut ağırlığı sınırını aşmıyorsa. Gönderilmeyecekse 0.
  * @param {{ workoutPrs?: Object<string, number>, weight?: string | number } | undefined} profile @param {string} exercise
  */
 export function leaderboardValue(profile, exercise) {
@@ -72,6 +73,7 @@ export function leaderboardStatus(profile, exercise) {
   return { status: value > 0 ? 'published' : 'none', value };
 }
 
+// Herkese açık tablo kaydı: yalnızca isim ve izin verilen rekorlar. Paylaşım kapalıysa null.
 export function publicLeaderboardEntry(profile) {
   if (profile.isPublic !== true) return null;
 

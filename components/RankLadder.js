@@ -13,7 +13,7 @@ import { radius, spacing } from '../theme/theme';
 import { useTheme } from '../theme/ThemeContext';
 import Tap, { tapFeedback } from './TapPressable';
 
-/** Kartlar arası boşluk ve iki yanda görünen komşu kart payı. */
+// Kartlar arası boşluk ve kenardaki kartların ekranda görünen kısmı (piksel).
 const GAP = 12;
 const PEEK = 38;
 
@@ -22,7 +22,6 @@ export default function RankLadder({ visible, onClose, xp }) {
   const { colors } = useTheme();
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      {/* İçerik her açılışta yeniden kurulur: kaydırma şu anki rütbeden başlar. */}
       {visible && <LadderContent xp={xp} onClose={onClose} colors={colors} />}
     </Modal>
   );
@@ -42,16 +41,13 @@ function LadderContent({ xp, onClose, colors }) {
   const side = (width - interval) / 2;
   const cardHeight = Math.max(390, Math.min(440, height * 0.5));
   const upcoming = steps.filter(step => !step.reached);
-
-  // Kaydırma konumu UI iş parçacığında izlenir: kartların büyüyüp küçülmesi parmakla
-  // birlikte, gecikmesiz olur. Ortadaki kart değişince noktalar güncellenir ve hafif titrer.
   const count = steps.length;
   const scrollX = useSharedValue(currentIndex * interval);
   const centered = useSharedValue(currentIndex);
-  // Titreşim yalnızca kart parmakla değiştirilince ya da noktaya basınca hedef karta varınca olur:
-  // açılışta ve uzaktaki karta kayarken aradaki her kartta titremez.
   const openedAt = useRef(0);
+
   useEffect(() => { openedAt.current = Date.now(); }, []);
+
   const jumpTarget = useRef(-1);
   const changeActive = (/** @type {number} */ index) => {
     setActive(index);
@@ -62,6 +58,7 @@ function LadderContent({ xp, onClose, colors }) {
     }
     tapFeedback('selection');
   };
+  
   const clearJump = () => { jumpTarget.current = -1; };
   const onScroll = useAnimatedScrollHandler({
     onBeginDrag: () => { scheduleOnRN(clearJump); },
@@ -211,6 +208,7 @@ function Dot({ index, interval, scrollX, base, active, style }) {
   return <Animated.View style={[style, animated]} />;
 }
 
+// Rütbe ekranının stilleri.
 const getStyles = (/** @type {any} */ colors) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: spacing.sm, height: 56 },

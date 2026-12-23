@@ -1,0 +1,1346 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Amatör Boksör – hareket animasyonları</title>
+<style>
+:root{--bg:#121214;--card:#1B1B1F;--raised:#25252B;--border:#2F2F36;--red:#E63946;--text:#F5F3EE;--muted:#9A9AA3}
+.light{--bg:#F2F2F7;--card:#FFFFFF;--raised:#E5E5EA;--border:#C6C6C8;--red:#D90429;--text:#1C1C1E;--muted:#8E8E93}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--bg);padding:14px 20px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:20px;margin:0;font-style:italic;font-weight:900;flex:1;min-width:220px}
+button{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--red);color:var(--red)}
+main{padding:20px;max-width:1240px;margin:auto}
+h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:24px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:10px;text-align:center}
+.card svg{width:100%;height:auto;display:block;background:var(--raised);border-radius:14px}
+.name{font-weight:700;margin-top:6px;font-size:14px}
+p.note{color:var(--muted);max-width:780px;margin:0}
+</style></head><body>
+<header><h1>Amatör Boksör · 55 hareket</h1><button id="slow" aria-pressed="false">Ağır çekim</button><button id="play">Durdur</button><button id="theme">Açık tema</button></header>
+<main><p class="note">Uygulamadaki <code>ExerciseAnimation</code> bileşeninin çizdiği karakter, katalogdaki her hareket için. Boks hareketlerinde eldiven, diğerlerinde el sargısı görünür. Lateral raise ve yana adım hareketleri önden gösterilir.</p><div id="groups"></div></main>
+<script>// utils/poseMath.js
+// Hareket animasyonlarının çizgi figür iskeleti. Saf JavaScript: React veya
+// React Native kullanmaz; hem Reanimated UI iş parçacığında ('worklet'), hem
+// web'de, hem de node testlerinde çalışır.
+//
+// Açılar derece cinsindendir ve her uzuv parçasının mutlak yönünü verir:
+//   0 = aşağı, 90 = ileri (sağ), 180 = yukarı, -90 = geri (sol).
+// Figür yan görünümde sağa bakar. "near" kameraya yakın taraf, "far" uzak taraftır.
+
+const VIEW_W = 120;
+const VIEW_H = 100;
+const GROUND_Y = 94;
+const VIEW_BOX = `0 0 ${VIEW_W} ${VIEW_H}`;
+
+/** Uzuv uzunlukları (viewBox birimi). */
+const SEG = { torso: 24, neck: 6.5, headR: 5.5, upper: 12.5, fore: 11.5, thigh: 18, shin: 17, foot: 5 };
+
+/**
+ * @typedef {object} Pose
+ * @property {number} x       Sabitlenen eklemin yatay konumu
+ * @property {number} lift    Zeminden yükselme (sıçrama)
+ * @property {number} ground  Zemin çizgisi (kutu üstü gibi durumlarda değişir)
+ * @property {number} torso   Kalçadan boyuna gövde yönü
+ * @property {number} head    Başın gövdeye göre eğimi
+ * @property {number[]} nearArm [üst kol, ön kol]
+ * @property {number[]} farArm  [üst kol, ön kol]
+ * @property {number[]} nearLeg [uyluk, baldır, ayak]
+ * @property {number[]} farLeg  [uyluk, baldır, ayak]
+ * @property {number} ropeX   İp kontrol noktası, kalçaya göre yatay
+ * @property {number} ropeY   İp kontrol noktası, mutlak dikey
+ */
+
+/**
+ * @typedef {object} Prop
+ * @property {string} type barbell | dumbbells | dumbbell | ball | box | wall | bag | seat | cable | band | rope | plate | roller | pad | handBox
+ * @property {number} [x]
+ * @property {number} [y]
+ * @property {number} [w]
+ * @property {number} [h]
+ * @property {number[]} [anchor]
+ * @property {boolean} [toToe]
+ * @property {boolean} [pulley]
+ * @property {boolean} [grounds] Zemine oturtma hesabına katılsın mı?
+ */
+
+/**
+ * @typedef {object} Motion
+ * @property {string} key
+ * @property {string} label
+ * @property {'side' | 'front'} view
+ * @property {'ankle' | 'hip' | 'wrist' | 'toe'} pin
+ * @property {number | null} hipY  Verilirse kalça bu yükseklikte sabit kalır
+ * @property {Prop[]} props
+ * @property {Pose[]} frames
+ * @property {number[]} durations Her geçişin süresi (ms)
+ * @property {number[]} ends      Birikimli bitiş zamanları
+ * @property {number} total       Döngü süresi (ms)
+ * @property {boolean} linear     Geçişlerde yumuşatma yerine sabit hız
+ * @property {number} still       Azaltılmış hareket açıkken gösterilen an (ms)
+ * @property {boolean} gloves     Boks hareketi: karakter eldivenle çizilir
+ */
+
+const SIDE_BASE = {
+  x: 60, lift: 0, ground: GROUND_Y, torso: 180, head: 0,
+  nearArm: [8, 12], farArm: [-4, 4], nearLeg: [2, 0, 90], farLeg: [-2, 0, 90],
+  ropeX: 0, ropeY: 0,
+};
+const FRONT_BASE = {
+  ...SIDE_BASE,
+  nearArm: [-10, -6], farArm: [10, 6], nearLeg: [-6, -2, -90], farLeg: [6, 2, 90],
+};
+
+/**
+ * Eksik alanları varsayılan duruşla tamamlar.
+ * @param {Partial<Pose>} overrides
+ * @param {'side' | 'front'} [view]
+ * @returns {Pose}
+ */
+function pose(overrides, view = 'side') {
+  const base = view === 'front' ? FRONT_BASE : SIDE_BASE;
+  return {
+    ...base, ...overrides,
+    nearArm: [...(overrides.nearArm ?? base.nearArm)], farArm: [...(overrides.farArm ?? base.farArm)],
+    nearLeg: [...(overrides.nearLeg ?? base.nearLeg)], farLeg: [...(overrides.farLeg ?? base.farLeg)],
+  };
+}
+
+/**
+ * Bir hareket kalıbını hesaplamaya hazır hâle getirir.
+ * @param {{ key: string, label: string, view?: 'side' | 'front', pin?: Motion['pin'], hipY?: number,
+ *   props?: Prop[], frames: Partial<Pose>[], durations: number | number[], linear?: boolean, stillFrame?: number,
+ *   gloves?: boolean }} spec
+ * @returns {Motion}
+ */
+function defineMotion(spec) {
+  const view = spec.view ?? 'side';
+  const frames = spec.frames.map(frame => pose(frame, view));
+  const durations = Array.isArray(spec.durations) ? spec.durations : frames.map(() => /** @type {number} */ (spec.durations));
+  if (durations.length !== frames.length) throw Error(`${spec.key}: her kare için bir süre gerekir`);
+  const ends = [];
+  let total = 0;
+  for (const d of durations) { total += d; ends.push(total); }
+  const stillFrame = spec.stillFrame ?? (frames.length > 1 ? 1 : 0);
+  return {
+    key: spec.key, label: spec.label, view, pin: spec.pin ?? (view === 'front' ? 'hip' : 'ankle'),
+    hipY: spec.hipY ?? null, props: spec.props ?? [], frames, durations, ends, total,
+    linear: spec.linear === true, still: stillFrame === 0 ? 0 : ends[stillFrame - 1], gloves: spec.gloves === true,
+  };
+}
+
+/** @param {number} a @param {number} b @param {number} f */
+function mix(a, b, f) {
+  'worklet';
+  return a + (b - a) * f;
+}
+
+/** @param {number[]} a @param {number[]} b @param {number} f */
+function mixList(a, b, f) {
+  'worklet';
+  const out = [];
+  for (let i = 0; i < a.length; i++) out.push(mix(a[i], b[i], f));
+  return out;
+}
+
+/** @param {Pose} a @param {Pose} b @param {number} f @returns {Pose} */
+function blend(a, b, f) {
+  'worklet';
+  return {
+    x: mix(a.x, b.x, f), lift: mix(a.lift, b.lift, f), ground: mix(a.ground, b.ground, f),
+    torso: mix(a.torso, b.torso, f), head: mix(a.head, b.head, f),
+    nearArm: mixList(a.nearArm, b.nearArm, f), farArm: mixList(a.farArm, b.farArm, f),
+    nearLeg: mixList(a.nearLeg, b.nearLeg, f), farLeg: mixList(a.farLeg, b.farLeg, f),
+    ropeX: mix(a.ropeX, b.ropeX, f), ropeY: mix(a.ropeY, b.ropeY, f),
+  };
+}
+
+/** @param {number[]} p @param {number} angle @param {number} length @returns {number[]} */
+function step(p, angle, length) {
+  'worklet';
+  const r = (angle * Math.PI) / 180;
+  return [p[0] + Math.sin(r) * length, p[1] + Math.cos(r) * length];
+}
+
+/** @param {number} v */
+function n(v) {
+  'worklet';
+  return (Math.round(v * 10) / 10).toString();
+}
+
+/** @param {number[]} p */
+function pt(p) {
+  'worklet';
+  return `${n(p[0])} ${n(p[1])}`;
+}
+
+/** @param {number[]} c @param {number} r */
+function circle(c, r) {
+  'worklet';
+  return `M${n(c[0] - r)} ${n(c[1])}a${n(r)} ${n(r)} 0 1 0 ${n(2 * r)} 0a${n(r)} ${n(r)} 0 1 0 ${n(-2 * r)} 0Z`;
+}
+
+/** @param {number} x @param {number} y @param {number} w @param {number} h */
+function rect(x, y, w, h) {
+  'worklet';
+  return `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`;
+}
+
+/**
+ * Pozdan eklem noktalarını üretir (kalça 0,0 noktasında).
+ * @param {Pose} p
+ * @param {boolean} front
+ */
+function solvePose(p, front) {
+  'worklet';
+  const hip = [0, 0];
+  const neck = step(hip, p.torso, SEG.torso);
+  const shoulder = step(hip, p.torso, SEG.torso - 2.5);
+  const head = step(neck, p.torso + p.head, SEG.neck);
+  const across = p.torso - 90;
+  const nS = front ? step(shoulder, across, -6) : shoulder;
+  const fS = front ? step(shoulder, across, 6) : shoulder;
+  const nH = front ? step(hip, across, -3.5) : hip;
+  const fH = front ? step(hip, across, 3.5) : hip;
+  const foot = front ? 3 : SEG.foot;
+  const nE = step(nS, p.nearArm[0], SEG.upper);
+  const nW = step(nE, p.nearArm[1], SEG.fore);
+  const fE = step(fS, p.farArm[0], SEG.upper);
+  const fW = step(fE, p.farArm[1], SEG.fore);
+  const nK = step(nH, p.nearLeg[0], SEG.thigh);
+  const nA = step(nK, p.nearLeg[1], SEG.shin);
+  const nT = step(nA, p.nearLeg[2], foot);
+  const fK = step(fH, p.farLeg[0], SEG.thigh);
+  const fA = step(fK, p.farLeg[1], SEG.shin);
+  const fT = step(fA, p.farLeg[2], foot);
+  return { hip, neck, shoulder, head, nS, fS, nH, fH, nE, nW, fE, fW, nK, nA, nT, fK, fA, fT };
+}
+
+// DİKKAT: 'worklet' fonksiyonları Reanimated derleyicisi tarafından dosyadaki yerlerinde
+// oluşturulur ve çağırdıkları fonksiyonları o anda yakalar; normal JS'teki gibi yukarı
+// taşınmazlar (hoisting yok). Bu yüzden bir worklet, çağırdığı worklet'lerden SONRA
+// tanımlanmalı. scripts/exercise-animation.test.mjs bu sırayı denetler.
+
+/**
+ * Pozun eklemlerini çizim alanına yerleştirir: zemine oturtur ve sabitlenen eklemi
+ * yerinde tutar. Çizgi figür de karakterler de bu noktaları kullanır.
+ * @param {Motion} m
+ * @param {Pose} p
+ */
+function placeJoints(m, p) {
+  'worklet';
+  const front = m.view === 'front';
+  const j = solvePose(p, front);
+  const keys = ['hip', 'neck', 'nS', 'fS', 'nE', 'nW', 'fE', 'fW', 'nK', 'nA', 'nT', 'fK', 'fA', 'fT'];
+
+  // Dikey: ya kalça sabit, ya da en alttaki nokta zemine oturur.
+  let dy = 0;
+  if (m.hipY !== null) {
+    dy = m.hipY - p.lift;
+  } else {
+    let maxY = j.head[1] + SEG.headR;
+    for (let k = 0; k < keys.length; k++) {
+      const y = j[keys[k]][1];
+      if (y > maxY) maxY = y;
+    }
+    for (let k = 0; k < m.props.length; k++) {
+      const prop = m.props[k];
+      if (!prop.grounds) continue;
+      // Bar diski yere değebilir; handBox ise ellerin bir kutu üstünde durduğunu anlatır.
+      const y = prop.type === 'barbell' ? j.nW[1] + 6 : j.nW[1] + (prop.h ?? 0);
+      if (y > maxY) maxY = y;
+    }
+    dy = p.ground - p.lift - maxY;
+  }
+  // Yatay: seçilen eklem sabit konumda tutulur.
+  let pinX = j.nA[0];
+  if (m.pin === 'hip') pinX = j.hip[0];
+  else if (m.pin === 'wrist') pinX = j.nW[0];
+  else if (m.pin === 'toe') pinX = j.nT[0];
+  const dx = p.x - pinX;
+  /** @param {number[]} q */
+  const T = q => [q[0] + dx, q[1] + dy];
+  return {
+    hip: T(j.hip), neck: T(j.neck), shoulder: T(j.shoulder), head: T(j.head),
+    nS: T(j.nS), fS: T(j.fS), nH: T(j.nH), fH: T(j.fH),
+    nE: T(j.nE), nW: T(j.nW), fE: T(j.fE), fW: T(j.fW),
+    nK: T(j.nK), nA: T(j.nA), nT: T(j.nT), fK: T(j.fK), fA: T(j.fA), fT: T(j.fT),
+  };
+}
+
+/**
+ * Ekipman ve sahne çizimi (bar, dambıl, kutu, kablo, ip...). Figürden bağımsızdır;
+ * hem çizgi figür hem karakter bunu kullanır.
+ * @param {Motion} m
+ * @param {Pose} p
+ * @param {ReturnType<typeof placeJoints>} J
+ * @returns {{ equip: string, gear: string, scene: string, rope: string }}
+ */
+function renderProps(m, p, J) {
+  'worklet';
+  const hip = J.hip, neck = J.neck, nW = J.nW, fW = J.fW, nA = J.nA, nT = J.nT;
+  let equip = '';
+  let gear = '';
+  let scene = '';
+  let rope = 'M0 0';
+  const ground = p.ground;
+  for (let k = 0; k < m.props.length; k++) {
+    const prop = m.props[k];
+    const type = prop.type;
+    if (type === 'barbell') {
+      equip += circle(nW, 6);
+    } else if (type === 'dumbbells') {
+      equip += circle(nW, 3.2) + circle(fW, 3.2);
+    } else if (type === 'dumbbell') {
+      equip += circle(nW, 3.6);
+    } else if (type === 'ball') {
+      const c = step(nW, (p.nearArm[1] + p.farArm[1]) / 2, 4.5);
+      equip += circle(c, 5);
+    } else if (type === 'box') {
+      scene += rect(prop.x ?? 0, GROUND_Y - (prop.h ?? 0), prop.w ?? 0, prop.h ?? 0);
+    } else if (type === 'handBox') {
+      const top = prop.grounds ? GROUND_Y - (prop.h ?? 0) : nW[1] + 1;
+      scene += rect(nW[0] - 9, top, 16, GROUND_Y - top);
+    } else if (type === 'wall') {
+      scene += rect(prop.x ?? 0, 8, 4, GROUND_Y - 8);
+    } else if (type === 'bag') {
+      const x = prop.x ?? 0;
+      gear += `M${n(x + 6)} 0L${n(x + 6)} 12`;
+      scene += rect(x, 12, 12, 54);
+    } else if (type === 'seat') {
+      scene += rect(hip[0] - 9, hip[1] + 3, 17, 4);
+      gear += `M${n(hip[0])} ${n(hip[1] + 7)}L${n(hip[0])} ${n(ground)}`;
+    } else if (type === 'pad') {
+      // Eğimli sehpa / sırt desteği: gövdeye paralel, gövdenin altında.
+      const side = prop.w ?? 1;
+      const a = step(hip, p.torso + 90 * side, 3.5);
+      const b = step(neck, p.torso + 90 * side, 3.5);
+      gear += `M${pt(a)}L${pt(b)}`;
+      gear += `M${pt(a)}L${n(a[0])} ${n(ground)}`;
+    } else if (type === 'cable' || type === 'band') {
+      // Kablo/bant ellerden bir bağlantı noktasına gider. toToe: bant ayak tabanından dolanır.
+      const to = prop.toToe ? nT : (prop.anchor ?? [0, 0]);
+      gear += `M${pt(nW)}L${pt(to)}`;
+      if (prop.pulley) {
+        equip += circle(to, 2);
+        const top = Math.min(to[1], 8);
+        scene += rect(to[0] + (to[0] > hip[0] ? 1 : -4), top, 3, GROUND_Y - top);
+      } else if (!prop.toToe) {
+        scene += rect(to[0] - 1.5, to[1] - 1, 3, GROUND_Y - to[1] + 1);
+      }
+      if (type === 'cable') equip += circle(nW, 1.6);
+    } else if (type === 'rope') {
+      const cx = hip[0] + p.ropeX;
+      rope = `M${pt(nW)}C${n(cx + 16)} ${n(p.ropeY)} ${n(cx - 16)} ${n(p.ropeY)} ${pt(fW)}`;
+    } else if (type === 'plate') {
+      // Ayak tabanının dayandığı platform: baldıra dik, parmak ucunun hemen önünde.
+      const c = step(nA, p.nearLeg[1], 2.5);
+      gear += `M${pt(step(c, p.nearLeg[1] + 90, 10))}L${pt(step(c, p.nearLeg[1] - 90, 10))}`;
+    } else if (type === 'roller') {
+      equip += circle(step(nA, p.nearLeg[1] - 90, 2.5), 2.5);
+    }
+  }
+  return { equip: equip || 'M0 0', gear: gear || 'M0 0', scene: scene || 'M0 0', rope };
+}
+
+/**
+ * @param {Motion} m
+ * @param {Pose} p
+ */
+function renderPose(m, p) {
+  'worklet';
+  const front = m.view === 'front';
+  const J = placeJoints(m, p);
+  const hip = J.hip, neck = J.neck, head = J.head;
+  const nS = J.nS, fS = J.fS, nH = J.nH, fH = J.fH;
+  const nE = J.nE, nW = J.nW, fE = J.fE, fW = J.fW;
+  const nK = J.nK, nA = J.nA, nT = J.nT, fK = J.fK, fA = J.fA, fT = J.fT;
+
+  const farLimbs = `M${pt(fS)}L${pt(fE)}L${pt(fW)}M${pt(fH)}L${pt(fK)}L${pt(fA)}L${pt(fT)}`;
+  let body = `M${pt(hip)}L${pt(neck)}M${pt(nS)}L${pt(nE)}L${pt(nW)}M${pt(nH)}L${pt(nK)}L${pt(nA)}L${pt(nT)}`;
+  let far = farLimbs;
+  if (front) {
+    // Önden görünümde iki taraf da aynı uzaklıkta: hepsi tam renk çizilir.
+    body += `M${pt(nS)}L${pt(fS)}M${pt(nH)}L${pt(fH)}${farLimbs}`;
+    far = 'M0 0';
+  }
+
+  const props = renderProps(m, p, J);
+  return {
+    body, far, headX: head[0], headY: head[1],
+    equip: props.equip, gear: props.gear, scene: props.scene, rope: props.rope,
+  };
+}
+
+/**
+ * Animasyonun belirli bir andaki pozu (iki anahtar kare arasında yumuşak geçiş).
+ * @param {Motion} m
+ * @param {number} time Döngü içindeki zaman (ms); döngü uzunluğunu aşabilir
+ * @returns {Pose}
+ */
+function poseAt(m, time) {
+  'worklet';
+  const count = m.frames.length;
+  let t = time % m.total;
+  if (t < 0) t += m.total;
+  let i = 0;
+  while (i < count - 1 && t >= m.ends[i]) i++;
+  const start = i === 0 ? 0 : m.ends[i - 1];
+  let f = (t - start) / m.durations[i];
+  if (!m.linear) f = 0.5 - 0.5 * Math.cos(Math.PI * f);
+  return blend(m.frames[i], m.frames[(i + 1) % count], f);
+}
+
+/**
+ * Animasyonun belirli bir andaki çizimini hesaplar.
+ * @param {Motion} m
+ * @param {number} time Döngü içindeki zaman (ms); döngü uzunluğunu aşabilir
+ * @returns {{ body: string, far: string, headX: number, headY: number, equip: string, gear: string, scene: string, rope: string }}
+ */
+function computeFrame(m, time) {
+  'worklet';
+  return renderPose(m, poseAt(m, time));
+}
+
+// data/exerciseMotions.js
+// Katalogdaki hareketlerin çizgi figür animasyon kalıpları ve hareket adı → kalıp eşlemesi.
+// Açı kuralları için utils/poseMath.js dosyasına bak (0 aşağı, 90 ileri, 180 yukarı).
+
+
+// ---------------------------------------------------------------- Boks duruşları
+// Ortodoks duruş, sol (öndeki) taraf kameraya yakın.
+const GUARD = {
+  torso: 176, head: -8,
+  nearArm: [35, 158], farArm: [18, 172],
+  nearLeg: [20, 6, 90], farLeg: [-22, -14, 62],
+};
+const JAB = { ...GUARD, torso: 172, nearArm: [92, 90] };
+const JAB_HALF = { ...GUARD, nearArm: [62, 120] };
+const CROSS = { ...GUARD, torso: 166, nearArm: [28, 166], farArm: [94, 90], farLeg: [-20, -12, 38] };
+/** Ayak işi için: öndeki ayak açılmış adım. */
+const STRIDE = { ...GUARD, nearLeg: [30, 10, 90] };
+/** @param {object} pose @param {number} x */
+const at = (pose, x) => ({ ...pose, x });
+
+const FRONT_GUARD = {
+  torso: 180, head: 0,
+  nearArm: [-18, 172], farArm: [18, -172],
+  nearLeg: [-12, -4, -90], farLeg: [12, 4, 90],
+};
+
+// ---------------------------------------------------------------- Kuvvet duruşları
+const STAND = {};
+const SEATED = { nearLeg: [90, 0, 90], farLeg: [88, 2, 90] };
+const LYING = { torso: -90, nearLeg: [125, 8, 90], farLeg: [123, 10, 90] };
+
+const MOTIONS = [
+  // ---- Squat ailesi
+  defineMotion({
+    key: 'squat_barbell', label: 'Squat', props: [{ type: 'barbell' }],
+    frames: [
+      { nearArm: [-40, 160], farArm: [-40, 160] },
+      { torso: 146, head: 20, nearArm: [-74, 126], farArm: [-74, 126], nearLeg: [82, -24, 90], farLeg: [80, -22, 90] },
+    ],
+    durations: [1100, 1100],
+  }),
+  defineMotion({
+    key: 'squat_goblet', label: 'Goblet Squat', props: [{ type: 'dumbbell' }],
+    frames: [
+      { nearArm: [22, 166], farArm: [22, 166] },
+      { torso: 156, head: 14, nearArm: [2, 142], farArm: [2, 142], nearLeg: [84, -20, 90], farLeg: [82, -18, 90] },
+    ],
+    durations: [1100, 1100],
+  }),
+  defineMotion({
+    key: 'squat_bw', label: 'Vücut Ağırlığı Squat',
+    frames: [
+      STAND,
+      { torso: 150, head: 18, nearArm: [86, 90], farArm: [84, 88], nearLeg: [82, -24, 90], farLeg: [80, -22, 90] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'split_squat', label: 'Destekli Split Squat', props: [{ type: 'handBox' }],
+    pin: 'toe',
+    frames: [
+      { x: 70, nearArm: [40, 60], nearLeg: [22, 4, 90], farLeg: [-24, -16, 30] },
+      { x: 70, nearArm: [44, 70], nearLeg: [72, 2, 90], farLeg: [-8, -72, 20] },
+    ],
+    durations: [1200, 1200],
+  }),
+  defineMotion({
+    key: 'calf_raise', label: 'Calf Raise',
+    frames: [
+      STAND,
+      { nearLeg: [2, 0, 40], farLeg: [-2, 0, 40] },
+    ],
+    durations: [900, 900],
+  }),
+  defineMotion({
+    key: 'box_jump', label: 'Box Jump', props: [{ type: 'box', x: 66, w: 28, h: 18 }],
+    frames: [
+      { x: 38 },
+      { x: 38, torso: 152, head: 14, nearArm: [-55, -45], farArm: [-55, -45], nearLeg: [58, -22, 90], farLeg: [56, -20, 90] },
+      { x: 54, lift: 16, torso: 166, nearArm: [160, 170], farArm: [158, 168], nearLeg: [72, -30, 90], farLeg: [70, -28, 90] },
+      { x: 74, ground: GROUND_Y - 18, torso: 150, head: 14, nearArm: [70, 80], farArm: [68, 78], nearLeg: [70, -24, 90], farLeg: [68, -22, 90] },
+      { x: 74, ground: GROUND_Y - 18 },
+      { x: 56, ground: GROUND_Y - 4, lift: 4, nearLeg: [10, -10, 70], farLeg: [-6, -8, 80] },
+    ],
+    durations: [500, 260, 260, 500, 600, 420], stillFrame: 2,
+  }),
+
+  // ---- Menteşe (hinge)
+  defineMotion({
+    key: 'rdl', label: 'Romanian Deadlift', props: [{ type: 'barbell', grounds: true }],
+    frames: [
+      { nearArm: [4, 2], farArm: [4, 2] },
+      { torso: 100, head: 6, nearArm: [2, 0], farArm: [2, 0], nearLeg: [22, -4, 90], farLeg: [20, -3, 90] },
+    ],
+    durations: [1300, 1300],
+  }),
+  defineMotion({
+    key: 'rdl_db', label: 'Dambıl Romanian Deadlift', props: [{ type: 'dumbbells' }],
+    frames: [
+      { nearArm: [4, 2], farArm: [4, 2] },
+      { torso: 100, head: 6, nearArm: [2, 0], farArm: [2, 0], nearLeg: [22, -4, 90], farLeg: [20, -3, 90] },
+    ],
+    durations: [1300, 1300],
+  }),
+  defineMotion({
+    key: 'glute_bridge', label: 'Glute Bridge', pin: 'hip',
+    frames: [
+      { ...LYING, x: 64, nearArm: [88, 90], farArm: [88, 90] },
+      { x: 64, torso: -72, nearArm: [100, 92], farArm: [100, 92], nearLeg: [112, 4, 90], farLeg: [110, 6, 90] },
+    ],
+    durations: [1000, 1000],
+  }),
+
+  // ---- İtme
+  defineMotion({
+    key: 'floor_press', label: 'Floor Press', props: [{ type: 'barbell' }], pin: 'hip',
+    frames: [
+      { ...LYING, x: 66, nearArm: [40, 178], farArm: [40, 178] },
+      { ...LYING, x: 66, nearArm: [180, 180], farArm: [180, 180] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'floor_press_db', label: 'Dambıl Bench Press', props: [{ type: 'dumbbells' }], pin: 'hip',
+    frames: [
+      { ...LYING, x: 66, nearArm: [40, 178], farArm: [44, 176] },
+      { ...LYING, x: 66, nearArm: [180, 180], farArm: [180, 180] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'pushup_incline', label: 'Yükseltide Şınav', props: [{ type: 'handBox', grounds: true, h: 11.5 }], pin: 'wrist',
+    frames: [
+      { x: 82, torso: 122, head: -20, nearArm: [20, 20], farArm: [20, 20], nearLeg: [-58, -58, 32], farLeg: [-58, -58, 32] },
+      { x: 82, torso: 114, head: -20, nearArm: [-30, 60], farArm: [-30, 60], nearLeg: [-66, -66, 24], farLeg: [-66, -66, 24] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'shoulder_press', label: 'Oturarak Dambıl Omuz Press', props: [{ type: 'seat' }, { type: 'dumbbells' }],
+    frames: [
+      { ...SEATED, nearArm: [22, 176], farArm: [22, 176] },
+      { ...SEATED, nearArm: [176, 180], farArm: [176, 180] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'chest_throw', label: 'Medisin Topu Göğüs Atışı', props: [{ type: 'wall', x: 104 }, { type: 'ball' }],
+    frames: [
+      { torso: 172, nearArm: [24, 156], farArm: [24, 156], nearLeg: [16, -6, 90], farLeg: [-12, -8, 80] },
+      { torso: 170, nearArm: [88, 90], farArm: [88, 90], nearLeg: [16, -6, 90], farLeg: [-12, -8, 70] },
+      { torso: 172, nearArm: [24, 156], farArm: [24, 156], nearLeg: [16, -6, 90], farLeg: [-12, -8, 80] },
+    ],
+    durations: [260, 600, 700],
+  }),
+  defineMotion({
+    key: 'wall_ball', label: 'Medisin Topu Duvar Atışı', props: [{ type: 'wall', x: 98 }, { type: 'ball' }],
+    frames: [
+      { nearArm: [24, 162], farArm: [24, 162] },
+      { torso: 152, head: 16, nearArm: [4, 136], farArm: [4, 136], nearLeg: [82, -22, 90], farLeg: [80, -20, 90] },
+      { lift: 2, nearArm: [168, 172], farArm: [168, 172], nearLeg: [2, 0, 50], farLeg: [-2, 0, 50] },
+    ],
+    durations: [800, 380, 700],
+  }),
+  defineMotion({
+    key: 'triceps_pushdown', label: 'Kablo Triceps Pushdown',
+    props: [{ type: 'cable', anchor: [76, 10], pulley: true }],
+    frames: [
+      { torso: 172, nearArm: [10, 128], farArm: [10, 128], nearLeg: [6, -2, 90], farLeg: [-6, 2, 90] },
+      { torso: 172, nearArm: [10, 4], farArm: [10, 4], nearLeg: [6, -2, 90], farLeg: [-6, 2, 90] },
+    ],
+    durations: [900, 900],
+  }),
+  defineMotion({
+    key: 'pallof', label: 'Pallof Press', props: [{ type: 'band', anchor: [22, 52] }],
+    frames: [
+      { torso: 178, nearArm: [14, 152], farArm: [14, 152], nearLeg: [10, -6, 90], farLeg: [-10, 6, 90] },
+      { torso: 178, nearArm: [86, 90], farArm: [86, 90], nearLeg: [10, -6, 90], farLeg: [-10, 6, 90] },
+      { torso: 178, nearArm: [86, 90], farArm: [86, 90], nearLeg: [10, -6, 90], farLeg: [-10, 6, 90] },
+    ],
+    durations: [900, 900, 900],
+  }),
+
+  // ---- Çekme
+  defineMotion({
+    key: 'curl', label: 'Dambıl Curl', props: [{ type: 'dumbbells' }],
+    frames: [
+      { nearArm: [4, 6], farArm: [4, 6] },
+      { nearArm: [8, 160], farArm: [8, 160] },
+    ],
+    durations: [900, 900],
+  }),
+  defineMotion({
+    key: 'lateral_raise', label: 'Dambıl Lateral Raise', view: 'front', props: [{ type: 'dumbbells' }],
+    frames: [
+      { nearArm: [-12, -8], farArm: [12, 8] },
+      { nearArm: [-86, -84], farArm: [86, 84] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'lat_pulldown', label: 'Lat Pulldown', props: [{ type: 'seat' }, { type: 'cable', anchor: [66, 4], pulley: true }],
+    frames: [
+      { ...SEATED, nearArm: [170, 176], farArm: [170, 176] },
+      { ...SEATED, torso: 188, nearArm: [-24, 166], farArm: [-24, 166] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'cable_row', label: 'Oturarak Kablo Row', pin: 'hip',
+    props: [{ type: 'cable', anchor: [104, 84], pulley: true }],
+    frames: [
+      { x: 44, torso: 166, nearArm: [82, 86], farArm: [82, 86], nearLeg: [90, 92, 180], farLeg: [90, 92, 180] },
+      { x: 44, torso: 184, nearArm: [-34, 84], farArm: [-34, 84], nearLeg: [90, 92, 180], farLeg: [90, 92, 180] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'band_row', label: 'Oturarak Bant Row', pin: 'hip',
+    props: [{ type: 'band', toToe: true }],
+    frames: [
+      { x: 44, torso: 166, nearArm: [82, 86], farArm: [82, 86], nearLeg: [90, 92, 180], farLeg: [90, 92, 180] },
+      { x: 44, torso: 184, nearArm: [-34, 84], farArm: [-34, 84], nearLeg: [90, 92, 180], farLeg: [90, 92, 180] },
+    ],
+    durations: [1000, 1000],
+  }),
+  defineMotion({
+    key: 'chest_row', label: 'Göğüs Destekli Row', props: [{ type: 'pad', w: 1 }, { type: 'dumbbells' }],
+    frames: [
+      { torso: 128, head: -10, nearArm: [2, 0], farArm: [2, 0], nearLeg: [10, -10, 90], farLeg: [-14, -14, 70] },
+      { torso: 128, head: -10, nearArm: [-62, 4], farArm: [-62, 4], nearLeg: [10, -10, 90], farLeg: [-14, -14, 70] },
+    ],
+    durations: [900, 900],
+  }),
+
+  // ---- Bacak makineleri
+  defineMotion({
+    key: 'leg_press', label: 'Leg Press', hipY: 80, pin: 'hip',
+    props: [{ type: 'pad', w: -1 }, { type: 'plate' }],
+    frames: [
+      { x: 44, torso: 220, head: -24, nearArm: [40, 70], farArm: [40, 70], nearLeg: [150, 60, 150], farLeg: [148, 62, 150] },
+      { x: 44, torso: 220, head: -24, nearArm: [40, 70], farArm: [40, 70], nearLeg: [112, 112, 202], farLeg: [110, 114, 202] },
+    ],
+    durations: [1100, 1100],
+  }),
+  defineMotion({
+    key: 'leg_curl', label: 'Leg Curl', hipY: 72, pin: 'hip', props: [{ type: 'seat' }, { type: 'roller' }],
+    frames: [
+      { x: 52, torso: 186, nearArm: [24, 70], farArm: [24, 70], nearLeg: [90, 78, 160], farLeg: [88, 80, 160] },
+      { x: 52, torso: 186, nearArm: [24, 70], farArm: [24, 70], nearLeg: [90, -28, 70], farLeg: [88, -26, 70] },
+    ],
+    durations: [1000, 1000],
+  }),
+
+  // ---- Core
+  defineMotion({
+    key: 'dead_bug', label: 'Dead Bug', pin: 'hip',
+    frames: [
+      { x: 66, torso: -90, nearArm: [180, 180], farArm: [180, 180], nearLeg: [180, 90, 180], farLeg: [180, 90, 180] },
+      { x: 66, torso: -90, nearArm: [-96, -96], farArm: [180, 180], nearLeg: [180, 90, 180], farLeg: [98, 94, 160] },
+      { x: 66, torso: -90, nearArm: [180, 180], farArm: [180, 180], nearLeg: [180, 90, 180], farLeg: [180, 90, 180] },
+      { x: 66, torso: -90, nearArm: [180, 180], farArm: [-96, -96], nearLeg: [98, 94, 160], farLeg: [180, 90, 180] },
+    ],
+    durations: [1000, 1000, 1000, 1000],
+  }),
+  defineMotion({
+    key: 'bird_dog', label: 'Bird Dog', pin: 'hip',
+    frames: [
+      { x: 54, torso: 106, head: -16, nearArm: [0, 0], farArm: [0, 0], nearLeg: [0, -90, -90], farLeg: [0, -90, -90] },
+      { x: 54, torso: 106, head: -16, nearArm: [94, 92], farArm: [0, 0], nearLeg: [0, -90, -90], farLeg: [-86, -88, 0] },
+      { x: 54, torso: 106, head: -16, nearArm: [0, 0], farArm: [0, 0], nearLeg: [0, -90, -90], farLeg: [0, -90, -90] },
+      { x: 54, torso: 106, head: -16, nearArm: [0, 0], farArm: [94, 92], nearLeg: [-86, -88, 0], farLeg: [0, -90, -90] },
+    ],
+    durations: [1000, 1000, 1000, 1000],
+  }),
+  defineMotion({
+    key: 'side_plank', label: 'Yan Plank', pin: 'hip',
+    frames: [
+      { x: 58, torso: 102.8, head: -6, nearArm: [0, 90], farArm: [150, 120], nearLeg: [-77.2, -77.2, 12], farLeg: [-77.2, -77.2, 12] },
+      { x: 58, torso: 101.5, head: -6, nearArm: [0, 90], farArm: [150, 120], nearLeg: [-78.5, -78.5, 12], farLeg: [-78.5, -78.5, 12] },
+    ],
+    durations: [1400, 1400],
+  }),
+
+  // ---- Kondisyon
+  defineMotion({
+    key: 'walk', label: 'Tempolu Yürüyüş', pin: 'hip',
+    frames: [
+      { torso: 178, nearArm: [-22, -12], farArm: [22, 40], nearLeg: [24, 14, 104], farLeg: [-18, -26, 56] },
+      { torso: 178, nearArm: [0, 6], farArm: [0, 6], nearLeg: [4, 0, 90], farLeg: [22, -40, 60] },
+      { torso: 178, nearArm: [22, 40], farArm: [-22, -12], nearLeg: [-18, -26, 56], farLeg: [24, 14, 104] },
+      { torso: 178, nearArm: [0, 6], farArm: [0, 6], nearLeg: [22, -40, 60], farLeg: [4, 0, 90] },
+    ],
+    durations: 380, linear: true,
+  }),
+  defineMotion({
+    key: 'jog', label: 'Hafif Koşu', pin: 'hip',
+    frames: [
+      { torso: 172, nearArm: [-34, 54], farArm: [30, 120], nearLeg: [30, 10, 100], farLeg: [-24, -50, 40] },
+      { torso: 172, lift: 2, nearArm: [-6, 90], farArm: [0, 96], nearLeg: [6, -10, 86], farLeg: [40, -36, 70] },
+      { torso: 172, nearArm: [30, 120], farArm: [-34, 54], nearLeg: [-24, -50, 40], farLeg: [30, 10, 100] },
+      { torso: 172, lift: 2, nearArm: [0, 96], farArm: [-6, 90], nearLeg: [40, -36, 70], farLeg: [6, -10, 86] },
+    ],
+    durations: 260, linear: true,
+  }),
+  defineMotion({
+    key: 'rope', label: 'Ritmik İp Atlama', props: [{ type: 'rope' }],
+    frames: [
+      { ropeX: 0, ropeY: 14, nearArm: [14, 60], farArm: [14, 60], nearLeg: [4, -4, 60], farLeg: [0, -2, 60] },
+      { ropeX: 34, ropeY: 62, lift: 2, nearArm: [14, 66], farArm: [14, 66], nearLeg: [6, -6, 50], farLeg: [2, -4, 50] },
+      { ropeX: 0, ropeY: 108, lift: 5, nearArm: [14, 60], farArm: [14, 60], nearLeg: [8, -6, 45], farLeg: [4, -4, 45] },
+      { ropeX: -34, ropeY: 62, lift: 2, nearArm: [14, 54], farArm: [14, 54], nearLeg: [6, -6, 50], farLeg: [2, -4, 50] },
+    ],
+    durations: 150, linear: true,
+  }),
+  defineMotion({
+    key: 'rope_easy', label: 'Rahat İp Atlama', props: [{ type: 'rope' }],
+    frames: [
+      { ropeX: 0, ropeY: 14, nearArm: [14, 60], farArm: [14, 60], nearLeg: [4, -4, 60], farLeg: [0, -2, 60] },
+      { ropeX: 34, ropeY: 62, lift: 1.5, nearArm: [14, 66], farArm: [14, 66], nearLeg: [6, -6, 50], farLeg: [2, -4, 50] },
+      { ropeX: 0, ropeY: 108, lift: 4, nearArm: [14, 60], farArm: [14, 60], nearLeg: [8, -6, 45], farLeg: [4, -4, 45] },
+      { ropeX: -34, ropeY: 62, lift: 1.5, nearArm: [14, 54], farArm: [14, 54], nearLeg: [6, -6, 50], farLeg: [2, -4, 50] },
+    ],
+    durations: 220, linear: true,
+  }),
+
+  // ---- Boks
+  defineMotion({
+    key: 'stance_guard', gloves: true, label: 'Duruş ve Gard',
+    frames: [GUARD, { ...GUARD, lift: 1.5, nearLeg: [18, 4, 84], farLeg: [-20, -12, 56] }],
+    durations: [500, 500],
+  }),
+  defineMotion({
+    key: 'jab', gloves: true, label: 'Jab',
+    frames: [GUARD, JAB, GUARD], durations: [150, 220, 800],
+  }),
+  defineMotion({
+    key: 'double_jab', gloves: true, label: 'Çift Jab',
+    frames: [GUARD, JAB, JAB_HALF, JAB, GUARD], durations: [140, 120, 120, 220, 800],
+  }),
+  defineMotion({
+    key: 'jab_cross', gloves: true, label: 'Jab–Direkt',
+    frames: [GUARD, JAB, GUARD, CROSS, GUARD], durations: [150, 200, 120, 240, 800],
+  }),
+  defineMotion({
+    key: 'double_jab_cross', gloves: true, label: 'Çift Jab–Direkt',
+    frames: [GUARD, JAB, JAB_HALF, JAB, GUARD, CROSS, GUARD], durations: [140, 120, 120, 200, 120, 240, 800],
+  }),
+  defineMotion({
+    key: 'jab_cross_out', gloves: true, label: 'Jab–Direkt ve Çıkış',
+    frames: [at(GUARD, 66), at(JAB, 66), at(GUARD, 66), at(CROSS, 66), at(GUARD, 66), at(GUARD, 54), at(GUARD, 54)],
+    durations: [150, 200, 120, 240, 260, 700, 600],
+  }),
+  defineMotion({
+    key: 'jab_step', gloves: true, label: 'Jab ile Mesafe',
+    frames: [at(GUARD, 50), at(STRIDE, 56), at(JAB, 62), at(GUARD, 62), at(GUARD, 62), at(STRIDE, 56)],
+    durations: [220, 160, 240, 500, 400, 400],
+  }),
+  defineMotion({
+    key: 'footwork_fb', gloves: true, label: 'İleri–Geri Adım',
+    frames: [at(GUARD, 52), at(STRIDE, 58), at(GUARD, 64), at(GUARD, 64), at(STRIDE, 58), at(GUARD, 52)],
+    durations: [260, 260, 400, 260, 260, 400],
+  }),
+  defineMotion({
+    key: 'footwork_fb_slow', gloves: true, label: 'İleri–Geri Denge',
+    frames: [at(GUARD, 52), at(STRIDE, 58), at(GUARD, 64), at(GUARD, 64), at(STRIDE, 58), at(GUARD, 52)],
+    durations: [450, 450, 700, 450, 450, 700],
+  }),
+  defineMotion({
+    key: 'footwork_lateral', gloves: true, label: 'Sağa–Sola Adım', view: 'front',
+    frames: [
+      at(FRONT_GUARD, 60),
+      { ...FRONT_GUARD, x: 54, nearLeg: [-20, -8, -90], farLeg: [6, 2, 90] },
+      at(FRONT_GUARD, 48),
+      at(FRONT_GUARD, 48),
+      { ...FRONT_GUARD, x: 54, nearLeg: [-6, -2, -90], farLeg: [20, 8, 90] },
+      at(FRONT_GUARD, 60),
+      { ...FRONT_GUARD, x: 66, nearLeg: [-6, -2, -90], farLeg: [20, 8, 90] },
+      at(FRONT_GUARD, 72),
+      at(FRONT_GUARD, 72),
+      { ...FRONT_GUARD, x: 66, nearLeg: [-20, -8, -90], farLeg: [6, 2, 90] },
+    ],
+    durations: [220, 220, 400, 220, 220, 220, 220, 400, 220, 220],
+  }),
+  defineMotion({
+    key: 'shadowbox', gloves: true, label: 'Gölge Boksu',
+    frames: [at(GUARD, 56), at(JAB, 56), at(GUARD, 56), at(CROSS, 56), at(GUARD, 56), at(STRIDE, 61), at(JAB, 66), at(GUARD, 66), at(GUARD, 60)],
+    durations: [150, 200, 120, 240, 300, 160, 220, 400, 500],
+  }),
+  defineMotion({
+    key: 'shadowbox_light', gloves: true, label: 'Hafif Gölge Boksu',
+    frames: [at(GUARD, 58), at(JAB, 58), at(GUARD, 58), at(GUARD, 58), at(CROSS, 58), at(GUARD, 58), at(GUARD, 58)],
+    durations: [260, 320, 400, 260, 360, 400, 600],
+  }),
+  defineMotion({
+    key: 'bag_work', gloves: true, label: 'Ağır Çuval', props: [{ type: 'bag', x: 82 }],
+    frames: [at(GUARD, 50), at(JAB, 50), at(GUARD, 50), at(CROSS, 50), at(GUARD, 50)],
+    durations: [150, 200, 120, 240, 800],
+  }),
+];
+
+/** Kalıp anahtarı → kalıp */
+const EXERCISE_MOTIONS = Object.fromEntries(MOTIONS.map(m => [m.key, m]));
+
+/** Katalogdaki hareket adı → kalıp anahtarı */
+const MOTION_BY_NAME = {
+  'Adım ve Gard': 'footwork_fb',
+  'Ağır Çuval · Kontrollü Raunt': 'bag_work',
+  'Bench Press / Floor Press': 'floor_press',
+  'Bird Dog': 'bird_dog',
+  'Box Jump (Kutu Sıçraması)': 'box_jump',
+  'Calf Raise': 'calf_raise',
+  'Dambıl Bench Press': 'floor_press_db',
+  'Dambıl Curl': 'curl',
+  'Dambıl Lateral Raise': 'lateral_raise',
+  'Dambıl Romanian Deadlift': 'rdl_db',
+  'Dead Bug': 'dead_bug',
+  'Destekli Split Squat': 'split_squat',
+  'Duruş ve Gard': 'stance_guard',
+  'Dört Yön': 'footwork_lateral',
+  'Glute Bridge': 'glute_bridge',
+  'Goblet Squat': 'squat_goblet',
+  'Gölge Boksu · Teknik': 'shadowbox',
+  'Göğüs Destekli Row': 'chest_row',
+  'Hafif Gölge Boksu': 'shadowbox_light',
+  'Hafif Koşu / Yürüyüş': 'jog',
+  'Jab ve Garda Dönüş': 'jab',
+  'Jab · Mesafe': 'jab_step',
+  'Jab–Direkt ve Çıkış': 'jab_cross_out',
+  'Jab–Direkt · Denge': 'jab_cross',
+  'Jab–Direkt': 'jab_cross',
+  'Kablo Triceps Pushdown': 'triceps_pushdown',
+  'Kombinasyon ve Yan Adım': 'jab_cross_out',
+  'Kontrollü Gölge Boksu': 'shadowbox_light',
+  'Küçük Açı Değişimi': 'footwork_lateral',
+  'Lat Pulldown': 'lat_pulldown',
+  'Leg Curl': 'leg_curl',
+  'Leg Press': 'leg_press',
+  'Medisin Topu Duvar Atışı': 'wall_ball',
+  'Medisin Topu Göğüs Atışı': 'chest_throw',
+  'Mesafeyi Jab ile Kur': 'jab_step',
+  'Oturarak Bant Row': 'band_row',
+  'Oturarak Dambıl Omuz Press': 'shoulder_press',
+  'Oturarak Kablo Row': 'cable_row',
+  'Pallof Press': 'pallof',
+  'Rahat İp Atlama': 'rope_easy',
+  'Ritmik İp Atlama': 'rope',
+  'Romanian Deadlift': 'rdl',
+  'Sağa–Sola Adım': 'footwork_lateral',
+  'Serbest Teknik Raunt': 'shadowbox',
+  'Son Teknik Raunt': 'shadowbox',
+  'Squat': 'squat_barbell',
+  'Tekniği Koru': 'shadowbox_light',
+  'Tempolu Yürüyüş / Sabit Bisiklet': 'walk',
+  'Vücut Ağırlığı Squat': 'squat_bw',
+  'Yan Plank': 'side_plank',
+  'Yükseltide Şınav': 'pushup_incline',
+  'Çift Jab': 'double_jab',
+  'Çift Jab–Direkt': 'double_jab_cross',
+  'İleri–Geri Adım': 'footwork_fb',
+  'İleri–Geri Denge': 'footwork_fb_slow',
+};
+
+/** Kullanıcının kendi yazdığı hareket adları için anahtar kelime eşlemesi (sıra önemli). */
+const KEYWORDS = [
+  ['ip atla', 'rope'], ['gölge', 'shadowbox'], ['çuval', 'bag_work'], ['raunt', 'shadowbox'],
+  ['çift jab', 'double_jab'], ['direkt', 'jab_cross'], ['jab', 'jab'], ['gard', 'stance_guard'],
+  ['goblet', 'squat_goblet'], ['split', 'split_squat'], ['lunge', 'split_squat'], ['squat', 'squat_bw'],
+  ['deadlift', 'rdl'], ['bridge', 'glute_bridge'], ['köprü', 'glute_bridge'],
+  ['floor press', 'floor_press'], ['bench', 'floor_press_db'], ['şınav', 'pushup_incline'], ['push-up', 'pushup_incline'],
+  ['omuz press', 'shoulder_press'], ['shoulder press', 'shoulder_press'], ['lateral', 'lateral_raise'],
+  ['pulldown', 'lat_pulldown'], ['row', 'cable_row'], ['curl', 'curl'], ['triceps', 'triceps_pushdown'],
+  ['pallof', 'pallof'], ['plank', 'side_plank'], ['dead bug', 'dead_bug'], ['bird dog', 'bird_dog'],
+  ['calf', 'calf_raise'], ['box jump', 'box_jump'], ['sıçra', 'box_jump'], ['leg press', 'leg_press'],
+  ['leg curl', 'leg_curl'], ['duvar', 'wall_ball'], ['medisin', 'chest_throw'],
+  ['koşu', 'jog'], ['yürüyüş', 'walk'], ['adım', 'footwork_fb'],
+];
+
+/** @param {string} value */
+const normalize = value => value.toLocaleLowerCase('tr').replace(/[–—-]/g, '-').replace(/\s+/g, ' ').trim();
+
+/**
+ * Bir hareketin animasyon kalıbını bulur. Önce hareketin kendi `animation` alanına,
+ * sonra katalog adına, en son anahtar kelimelere bakar. Bulamazsa null döner.
+ * @param {{ name?: string, animation?: string } | null | undefined} exercise
+ * @returns {import('../utils/poseMath').Motion | null}
+ */
+function getExerciseMotion(exercise) {
+  if (!exercise) return null;
+  if (exercise.animation && EXERCISE_MOTIONS[exercise.animation]) return EXERCISE_MOTIONS[exercise.animation];
+  const name = exercise.name ?? '';
+  const byName = MOTION_BY_NAME[name];
+  if (byName) return EXERCISE_MOTIONS[byName];
+  const text = normalize(name);
+  if (!text) return null;
+  for (const [word, key] of KEYWORDS) if (text.includes(word)) return EXERCISE_MOTIONS[key];
+  return null;
+}
+
+// utils/characterBody.js
+// Çizgi figür iskeletine giydirilen boksör karakterleri. utils/poseMath.js içindeki
+// placeJoints() eklemlerini alır ve her katman için bir SVG yolu üretir. Saf JavaScript:
+// Reanimated UI iş parçacığında ('worklet'), web'de ve node testlerinde aynı çalışır.
+//
+// DİKKAT: worklet fonksiyonları dosyadaki sırayla oluşturulur (hoisting yok). Bir worklet,
+// çağırdığı worklet'lerden SONRA tanımlanmalı.
+
+/** Katman sırası: arkadan öne. Her karakter her katman için bir renk verir. */
+const LAYERS = [
+  'farArm', 'farHand', 'farLeg', 'farShorts', 'farBoot',
+  'torso', 'nearLeg', 'shirt', 'shorts', 'trim', 'nearBoot',
+  'head', 'hair', 'face', 'nearArm', 'cuff', 'nearHand',
+];
+
+/**
+ * Altına arka plan renginde ince bir dış hat (hale) çizilen katmanlar. Öndeki uzuvları
+ * arkadakilerden ayırır; parçaların kendi aralarındaki dikişleri ise göstermez.
+ */
+const HALO_LAYERS = ['torso', 'nearLeg', 'shirt', 'shorts', 'head', 'nearArm', 'nearHand'];
+
+/**
+ * @typedef {object} CharacterStyle
+ * @property {string} key
+ * @property {string} name
+ * @property {string} blurb
+ * @property {{ upper: number[], fore: number[], thigh: number[], shin: number[], neck: number, deltoid: number,
+ *   biceps: number, calf: number, front: number[][], back: number[][] }} build
+ *   Uzuv kalınlıkları [başlangıç, bitiş] ve gövde profili ([gövde boyunca konum, kalınlık] noktaları)
+ * @property {'hair' | 'headgear' | 'none'} headwear
+ * @property {boolean} shirt  Atlet giyiyor mu?
+ * @property {boolean} face   Göz, kulak gibi yüz ayrıntıları çizilsin mi?
+ * @property {Record<string, string>} colors Katman → renk. 'figure' değeri temanın yazı rengini kullanır.
+ */
+
+/** @type {CharacterStyle[]} */
+const CHARACTERS = [
+  {
+    key: 'classic', name: 'Klasik Boksör',
+    blurb: 'Kaslı, geniş omuzlu profesyonel boksör. Kırmızı şort ve eldiven, siyah bot, kısa saç.',
+    build: {
+      upper: [3.0, 2.3], fore: [2.4, 1.8], thigh: [4.0, 2.9], shin: [2.7, 1.7], neck: 2.6, deltoid: 3.7, biceps: 2.9, calf: 2.6,
+      front: [[0, 4.6], [0.25, 4.4], [0.5, 4.9], [0.72, 6.7], [0.9, 5.6], [1, 3]],
+      back: [[0, 6.3], [0.14, 6.6], [0.38, 4.1], [0.7, 5.9], [0.9, 5.6], [1, 3]],
+    },
+    headwear: 'hair', shirt: false, face: true,
+    colors: {
+      skin: '#C98E62', shorts: '#D62839', trim: '#F5F3EE', glove: '#D62839', wrap: '#F5F3EE', cuff: '#F5F3EE',
+      boot: '#1F1F24', hair: '#2B1D14', shirt: '#D62839', face: '#5A3A24',
+    },
+  },
+  {
+    key: 'amateur', name: 'Amatör Boksör',
+    blurb: 'Atletik ve ince yapılı. Koruyucu kask, mavi atlet ve şort, beyaz bot. Temassız antrenman ruhuna en yakın.',
+    build: {
+      upper: [2.4, 1.9], fore: [2.0, 1.5], thigh: [3.3, 2.4], shin: [2.3, 1.5], neck: 2.2, deltoid: 2.8, biceps: 2.2, calf: 2.1,
+      front: [[0, 4.0], [0.25, 3.7], [0.5, 4.0], [0.72, 5.3], [0.9, 4.6], [1, 2.7]],
+      back: [[0, 5.2], [0.14, 5.4], [0.38, 3.5], [0.7, 4.8], [0.9, 4.6], [1, 2.7]],
+    },
+    headwear: 'headgear', shirt: true, face: true,
+    colors: {
+      skin: '#E2B48C', shorts: '#1F5FBF', trim: '#E63946', glove: '#1F5FBF', wrap: '#E63946', cuff: '#F5F3EE',
+      boot: '#F2F2F2', hair: '#1F5FBF', shirt: '#1F5FBF', face: '#6B4A33',
+    },
+  },
+  {
+    key: 'graphic', name: 'Grafik Siluet',
+    blurb: 'Tek renkli, sade ve modern. Temanın yazı rengini kullanır; yalnız eldiven ve şort kırmızı. Açık ve koyu temada aynı netlikte.',
+    build: {
+      upper: [2.7, 2.1], fore: [2.2, 1.7], thigh: [3.7, 2.6], shin: [2.5, 1.6], neck: 2.4, deltoid: 3.2, biceps: 0, calf: 2.2,
+      front: [[0, 4.3], [0.25, 4.1], [0.5, 4.5], [0.72, 6.0], [0.9, 5.1], [1, 2.9]],
+      back: [[0, 5.8], [0.14, 6.0], [0.38, 3.9], [0.7, 5.3], [0.9, 5.1], [1, 2.9]],
+    },
+    headwear: 'none', shirt: false, face: false,
+    colors: {
+      skin: 'figure', shorts: 'accent', trim: 'figure', glove: 'accent', wrap: 'accent', cuff: 'figure',
+      boot: 'figure', hair: 'figure', shirt: 'figure', face: 'figure',
+    },
+  },
+];
+
+/** @param {number} a @returns {number[]} */
+function dirOf(a) {
+  'worklet';
+  const r = (a * Math.PI) / 180;
+  return [Math.sin(r), Math.cos(r)];
+}
+
+/** @param {number[]} p @param {number[]} d @param {number} k */
+function along(p, d, k) {
+  'worklet';
+  return [p[0] + d[0] * k, p[1] + d[1] * k];
+}
+
+/** @param {number[]} a @param {number[]} b @param {number} t */
+function lerpPoint(a, b, t) {
+  'worklet';
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+/** @param {number} v */
+function num(v) {
+  'worklet';
+  return (Math.round(v * 10) / 10).toString();
+}
+
+/**
+ * Noktalardan kapalı yol. Tüm şekiller aynı yönde çizilir ki üst üste binenler
+ * (nonzero dolgu kuralıyla) delik bırakmadan birleşsin.
+ * @param {number[][]} pts
+ */
+function polygon(pts) {
+  'worklet';
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  let d = '';
+  for (let k = 0; k < pts.length; k++) {
+    const q = area > 0 ? pts[pts.length - 1 - k] : pts[k];
+    d += `${k === 0 ? 'M' : 'L'}${num(q[0])} ${num(q[1])}`;
+  }
+  return `${d}Z`;
+}
+
+/**
+ * Döndürülmüş elips (kas, eldiven, baş).
+ * @param {number[]} c @param {number} angle Uzun eksenin yönü @param {number} rx @param {number} ry
+ */
+function blob(c, angle, rx, ry) {
+  'worklet';
+  const u = dirOf(angle), v = dirOf(angle - 90);
+  const pts = [];
+  for (let k = 0; k < 20; k++) {
+    const t = (k / 20) * Math.PI * 2;
+    const x = Math.cos(t) * rx, y = Math.sin(t) * ry;
+    pts.push([c[0] + u[0] * x + v[0] * y, c[1] + u[1] * x + v[1] * y]);
+  }
+  return polygon(pts);
+}
+
+/**
+ * İki eklem arasında uçları yuvarlak, kalınlığı değişen uzuv.
+ * @param {number[]} a @param {number[]} b @param {number} ra @param {number} rb
+ */
+function limb(a, b, ra, rb) {
+  'worklet';
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const pts = [];
+  for (let k = 0; k <= 8; k++) {
+    const t = -Math.PI / 2 + (k / 8) * Math.PI;
+    const c = Math.cos(t), s = Math.sin(t);
+    pts.push([b[0] + (ux * c - uy * s) * rb, b[1] + (uy * c + ux * s) * rb]);
+  }
+  for (let k = 0; k <= 8; k++) {
+    const t = Math.PI / 2 + (k / 8) * Math.PI;
+    const c = Math.cos(t), s = Math.sin(t);
+    pts.push([a[0] + (ux * c - uy * s) * ra, a[1] + (uy * c + ux * s) * ra]);
+  }
+  return polygon(pts);
+}
+
+/**
+ * Profil noktalarından ara değer (yumuşak geçişli).
+ * @param {number[][]} profile @param {number} u
+ */
+function profileAt(profile, u) {
+  'worklet';
+  for (let k = 1; k < profile.length; k++) {
+    if (u <= profile[k][0]) {
+      const a = profile[k - 1], b = profile[k];
+      const f = (u - a[0]) / (b[0] - a[0] || 1);
+      const e = 0.5 - 0.5 * Math.cos(Math.PI * f);
+      return a[1] + (b[1] - a[1]) * e;
+    }
+  }
+  return profile[profile.length - 1][1];
+}
+
+/**
+ * Yan görünümde gövde: kalçadan boyuna, önde göğüs ve karın, arkada sırt ve kalça profili.
+ * @param {number[]} hip @param {number[]} neck @param {number} torsoAngle
+ * @param {{ front: number[][], back: number[][] }} build
+ * @param {number} from @param {number} to Gövdenin hangi aralığı (0 kalça, 1 boyun)
+ * @param {number} grow Kıyafet için kalınlık payı
+ */
+function torsoShape(hip, neck, torsoAngle, build, from, to, grow) {
+  'worklet';
+  const fwd = dirOf(torsoAngle - 90);
+  const pts = [];
+  const steps = 12;
+  for (let k = 0; k <= steps; k++) {
+    const u = from + ((to - from) * k) / steps;
+    pts.push(along(lerpPoint(hip, neck, u), fwd, profileAt(build.front, u) + grow));
+  }
+  for (let k = steps; k >= 0; k--) {
+    const u = from + ((to - from) * k) / steps;
+    pts.push(along(lerpPoint(hip, neck, u), fwd, -(profileAt(build.back, u) + grow)));
+  }
+  return polygon(pts);
+}
+
+/**
+ * Bir kol: üst kol, deltoid, biseps ve ön kol.
+ * @param {number[]} s @param {number[]} e @param {number[]} w @param {CharacterStyle['build']} b
+ * @param {number} torsoAngle
+ */
+function armShape(s, e, w, b, torsoAngle) {
+  'worklet';
+  let d = limb(s, e, b.upper[0], b.upper[1]) + limb(e, w, b.fore[0], b.fore[1]);
+  d += blob(along(s, dirOf(torsoAngle), -0.8), torsoAngle, b.deltoid, b.deltoid * 0.9);
+  if (b.biceps > 0) {
+    const ang = (Math.atan2(e[0] - s[0], e[1] - s[1]) * 180) / Math.PI;
+    d += blob(lerpPoint(s, e, 0.48), ang, 4.4, b.biceps);
+  }
+  return d;
+}
+
+/**
+ * Bir bacak: uyluk, baldır ve baldır kası (bot ayrıca çizilir).
+ * @param {number[]} h @param {number[]} k @param {number[]} a @param {CharacterStyle['build']} b
+ */
+function legShape(h, k, a, b) {
+  'worklet';
+  let d = limb(h, k, b.thigh[0], b.thigh[1]) + limb(k, a, b.shin[0], b.shin[1]);
+  const ang = (Math.atan2(a[0] - k[0], a[1] - k[1]) * 180) / Math.PI;
+  // Baldır kası bacağın arkasında: baldırın yönüne göre geriye kaydırılır.
+  d += blob(along(lerpPoint(k, a, 0.35), dirOf(ang - 90), -0.9), ang, 4.2, b.calf);
+  return d;
+}
+
+/** Şortun bacak kısmı. @param {number[]} h @param {number[]} k @param {CharacterStyle['build']} b */
+function shortsLeg(h, k, b) {
+  'worklet';
+  return limb(h, lerpPoint(h, k, 0.55), b.thigh[0] + 1.2, b.thigh[0] + 0.6);
+}
+
+/** Bot: bileğin üstünü saran konç ve ayak. @param {number[]} k @param {number[]} a @param {number[]} t */
+function bootShape(k, a, t) {
+  'worklet';
+  return limb(a, lerpPoint(a, k, 0.28), 1.9, 1.9) + limb(a, along(t, [t[0] - a[0], t[1] - a[1]], 0.15), 1.9, 1.5);
+}
+
+/**
+ * El: eldivenli ya da sargılı.
+ * @param {number[]} e @param {number[]} w @param {boolean} gloves
+ * @returns {{ hand: string, cuff: string }}
+ */
+function handShape(e, w, gloves) {
+  'worklet';
+  const ang = (Math.atan2(w[0] - e[0], w[1] - e[1]) * 180) / Math.PI;
+  const d = dirOf(ang);
+  if (!gloves) return { hand: blob(along(w, d, 1.2), ang, 2.0, 1.6), cuff: '' };
+  const hand = blob(along(w, d, 3.0), ang, 4.0, 3.4) + blob(along(along(w, d, 2.0), dirOf(ang - 90), 2.6), ang, 1.6, 1.2);
+  const cuff = limb(along(w, d, -0.8), along(w, d, 0.4), 2.5, 2.6);
+  return { hand, cuff };
+}
+
+/**
+ * Baş: kafa, çene, burun; saç veya kask; yüz ayrıntıları.
+ * @param {number[]} head @param {number} axis Başın yukarı yönü (gövde + baş eğimi)
+ * @param {CharacterStyle} style
+ * @returns {{ head: string, hair: string, face: string }}
+ */
+function headShape(head, axis, style) {
+  'worklet';
+  const up = dirOf(axis), fwd = dirOf(axis - 90);
+  let d = blob(head, axis, 5.4, 5.0);
+  d += blob(along(along(head, up, -2.4), fwd, 1.7), axis + 90, 3.6, 2.9);
+  d += blob(along(along(head, up, 0.2), fwd, 5.0), axis, 1.1, 0.9);
+  let hair = '';
+  if (style.headwear === 'hair') {
+    const pts = [];
+    for (let k = 0; k <= 10; k++) pts.push(along(head, dirOf(axis - 50 + k * 15), 5.9));
+    for (let k = 10; k >= 0; k--) pts.push(along(head, dirOf(axis - 50 + k * 15), 3.6));
+    hair = polygon(pts);
+  } else if (style.headwear === 'headgear') {
+    const pts = [];
+    for (let k = 0; k <= 12; k++) pts.push(along(head, dirOf(axis - 40 + k * 14), 6.7));
+    for (let k = 12; k >= 0; k--) pts.push(along(head, dirOf(axis - 40 + k * 14), 4.0));
+    hair = polygon(pts);
+    // Yanak koruması ve kulak pedi.
+    hair += blob(along(along(head, up, -1.6), fwd, 1.4), axis, 3.4, 2.6);
+    hair += blob(along(head, fwd, -1.2), axis, 3.6, 3.2);
+  }
+  let face = '';
+  if (style.face) {
+    face += blob(along(along(head, up, 1.0), fwd, 3.4), axis, 0.65, 0.55);
+    if (style.headwear !== 'headgear') face += blob(along(head, fwd, -0.9), axis, 1.5, 1.1);
+    face += blob(along(along(head, up, 2.6), fwd, 3.5), axis - 80, 1.4, 0.35);
+  }
+  return { head: d, hair, face };
+}
+
+/**
+ * Önden görünümde gövde: kalçadan boyuna simetrik, omuzlarda genişleyen form.
+ * @param {ReturnType<import('./poseMath').placeJoints>} J
+ * @param {CharacterStyle['build']} b
+ * @param {number} from @param {number} to @param {number} grow
+ */
+function frontTorso(J, b, from, to, grow) {
+  'worklet';
+  const sx = J.nH[0] - J.hip[0], sy = J.nH[1] - J.hip[1];
+  const len = Math.hypot(sx, sy) || 1;
+  const side = [sx / len, sy / len];
+  const scale = b.front[3][1] / 6;
+  const width = [[0, 5.2], [0.35, 4.3], [0.75, 6.2], [0.92, 6.9], [1, 2.4]];
+  const pts = [];
+  const steps = 12;
+  for (let k = 0; k <= steps; k++) {
+    const u = from + ((to - from) * k) / steps;
+    pts.push(along(lerpPoint(J.hip, J.neck, u), side, profileAt(width, u) * scale + grow));
+  }
+  for (let k = steps; k >= 0; k--) {
+    const u = from + ((to - from) * k) / steps;
+    pts.push(along(lerpPoint(J.hip, J.neck, u), side, -(profileAt(width, u) * scale + grow)));
+  }
+  return polygon(pts);
+}
+
+/**
+ * Önden baş: simetrik kafa ve çene, iki göz; saç veya kask.
+ * @param {number[]} head @param {number} axis @param {CharacterStyle} style
+ * @returns {{ head: string, hair: string, face: string }}
+ */
+function frontHead(head, axis, style) {
+  'worklet';
+  const up = dirOf(axis), side = dirOf(axis - 90);
+  const d = blob(head, axis, 5.4, 4.7) + blob(along(head, up, -2.6), axis, 2.6, 3.4);
+  let hair = '';
+  if (style.headwear !== 'none') {
+    const r = style.headwear === 'headgear' ? 6.5 : 5.8;
+    const spread = style.headwear === 'headgear' ? 105 : 80;
+    const pts = [];
+    for (let k = 0; k <= 14; k++) pts.push(along(head, dirOf(axis - spread + (k * 2 * spread) / 14), r));
+    for (let k = 14; k >= 0; k--) pts.push(along(head, dirOf(axis - spread + (k * 2 * spread) / 14), 4.1));
+    hair = polygon(pts);
+    if (style.headwear === 'headgear') {
+      hair += blob(along(along(head, up, -1.6), side, 4.3), axis, 3.0, 1.7);
+      hair += blob(along(along(head, up, -1.6), side, -4.3), axis, 3.0, 1.7);
+    }
+  }
+  let face = '';
+  if (style.face) {
+    face += blob(along(along(head, up, 0.6), side, 1.8), axis, 0.65, 0.55);
+    face += blob(along(along(head, up, 0.6), side, -1.8), axis, 0.65, 0.55);
+    face += blob(along(head, up, -2.9), axis + 90, 1.3, 0.3);
+  }
+  return { head: d, hair, face };
+}
+
+/**
+ * Bir karenin bütün karakter katmanlarını üretir (LAYERS sırasıyla).
+ * @param {CharacterStyle} style
+ * @param {ReturnType<import('./poseMath').placeJoints>} J
+ * @param {import('./poseMath').Pose} p
+ * @param {boolean} gloves Boks hareketlerinde eldiven, diğerlerinde sargılı el
+ * @param {boolean} front  Önden görünüm (lateral raise, yana adım)
+ * @returns {string[]}
+ */
+function characterLayers(style, J, p, gloves, front) {
+  'worklet';
+  const b = style.build;
+  const farHand = handShape(J.fE, J.fW, gloves);
+  const nearHand = handShape(J.nE, J.nW, gloves);
+  const axis = p.torso + p.head;
+  const head = front ? frontHead(J.head, axis, style) : headShape(J.head, axis, style);
+  const neck = limb(J.neck, along(J.neck, dirOf(axis), 4), b.neck, b.neck);
+  const torso = (front ? frontTorso(J, b, 0, 1, 0) : torsoShape(J.hip, J.neck, p.torso, b, 0, 1, 0)) + neck;
+  let shirt = '';
+  if (style.shirt) shirt = front ? frontTorso(J, b, 0.15, 0.9, 0.4) : torsoShape(J.hip, J.neck, p.torso, b, 0.15, 0.93, 0.4);
+  const trim = front ? frontTorso(J, b, 0.2, 0.27, 0.7) : torsoShape(J.hip, J.neck, p.torso, b, 0.2, 0.27, 0.7);
+  const shortsTop = front ? frontTorso(J, b, 0, 0.27, 0.6) : torsoShape(J.hip, J.neck, p.torso, b, 0, 0.27, 0.6);
+  const empty = 'M0 0';
+  const out = [
+    armShape(J.fS, J.fE, J.fW, b, p.torso), farHand.cuff + farHand.hand,
+    legShape(J.fH, J.fK, J.fA, b), shortsLeg(J.fH, J.fK, b), bootShape(J.fK, J.fA, J.fT),
+    torso, legShape(J.nH, J.nK, J.nA, b), shirt,
+    shortsTop + shortsLeg(J.nH, J.nK, b), trim, bootShape(J.nK, J.nA, J.nT),
+    head.head, head.hair, head.face,
+    armShape(J.nS, J.nE, J.nW, b, p.torso), nearHand.cuff, nearHand.hand,
+  ];
+  for (let k = 0; k < out.length; k++) if (!out[k]) out[k] = empty;
+  return out;
+}
+
+/**
+ * Katman renklerini temaya göre çözer. Uzak taraftaki katmanlar arka plana doğru
+ * karıştırılır; böylece derinlik okunur.
+ * @param {CharacterStyle} style
+ * @param {{ text: string, red: string, surface: string }} theme
+ * @param {boolean} gloves
+ * @param {boolean} [front] Önden görünümde iki taraf aynı uzaklıkta: gölgelenmez
+ */
+function characterColors(style, theme, gloves, front = false) {
+  const resolve = value => (value === 'figure' ? theme.text : value === 'accent' ? theme.red : value);
+  const c = style.colors;
+  const map = {
+    farArm: c.skin, farHand: gloves ? c.glove : c.wrap, farLeg: c.skin, farShorts: c.shorts, farBoot: c.boot,
+    torso: c.skin, nearLeg: c.skin, shirt: c.shirt, shorts: c.shorts, trim: c.trim, nearBoot: c.boot,
+    head: c.skin, hair: c.hair, face: c.face, nearArm: c.skin, nearHand: gloves ? c.glove : c.wrap, cuff: c.cuff,
+  };
+  return LAYERS.map(layer => {
+    const color = resolve(map[layer]);
+    return layer.startsWith('far') && !front ? mixHex(color, theme.surface, style.key === 'graphic' ? 0.5 : 0.32) : color;
+  });
+}
+
+/** @param {string} a @param {string} b @param {number} t */
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = shift => Math.round(((pa >> shift) & 255) * (1 - t) + ((pb >> shift) & 255) * t);
+  return `#${((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1)}`;
+}
+
+/** Uygulamada kullanılan karakter. */
+const DEFAULT_CHARACTER = CHARACTERS.find(style => style.key === 'amateur') ?? CHARACTERS[0];
+</script><script>
+const GROUPS=[['Boks',['Duruş ve Gard','Adım ve Gard','İleri–Geri Adım','İleri–Geri Denge','Sağa–Sola Adım','Dört Yön','Küçük Açı Değişimi','Jab ve Garda Dönüş','Jab · Mesafe','Mesafeyi Jab ile Kur','Çift Jab','Jab–Direkt','Jab–Direkt · Denge','Çift Jab–Direkt','Jab–Direkt ve Çıkış','Kombinasyon ve Yan Adım','Gölge Boksu · Teknik','Hafif Gölge Boksu','Kontrollü Gölge Boksu','Tekniği Koru','Serbest Teknik Raunt','Son Teknik Raunt','Ağır Çuval · Kontrollü Raunt']],
+['Kuvvet',['Squat','Goblet Squat','Vücut Ağırlığı Squat','Destekli Split Squat','Romanian Deadlift','Dambıl Romanian Deadlift','Bench Press / Floor Press','Dambıl Bench Press','Yükseltide Şınav','Oturarak Dambıl Omuz Press','Dambıl Lateral Raise','Dambıl Curl','Kablo Triceps Pushdown','Lat Pulldown','Oturarak Kablo Row','Oturarak Bant Row','Göğüs Destekli Row','Leg Press','Leg Curl','Calf Raise','Glute Bridge']],
+['Core ve güç',['Dead Bug','Bird Dog','Yan Plank','Pallof Press','Box Jump (Kutu Sıçraması)','Medisin Topu Göğüs Atışı','Medisin Topu Duvar Atışı']],
+['Kondisyon',['Hafif Koşu / Yürüyüş','Tempolu Yürüyüş / Sabit Bisiklet','Rahat İp Atlama','Ritmik İp Atlama']]];
+
+const ch=DEFAULT_CHARACTER;const items=[];const g=document.getElementById('groups');const ns='http://www.w3.org/2000/svg';
+for(const [title,names] of GROUPS){const h=document.createElement('h2');h.textContent=title;g.appendChild(h);const grid=document.createElement('div');grid.className='grid';g.appendChild(grid);
+ for(const name of names){const m=getExerciseMotion({name});const c=document.createElement('div');c.className='card';grid.appendChild(c);
+  const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox',VIEW_BOX);svg.setAttribute('role','img');svg.setAttribute('aria-label',name+' animasyonu');
+  svg.innerHTML=`<line x1="6" x2="114" y1="${GROUND_Y}" y2="${GROUND_Y}" stroke="var(--border)" stroke-width="1.5" stroke-linecap="round"/><path data-p="scene" fill="var(--card)"/><path data-p="gear" stroke="var(--muted)" stroke-width="1.6" fill="none" stroke-linecap="round"/><path data-p="rope" stroke="var(--red)" stroke-width="1.2" fill="none"/>`+LAYERS.map(l=>(HALO_LAYERS.includes(l)?'<path data-h fill="var(--raised)" stroke="var(--raised)" stroke-width="1.4" stroke-linejoin="round"/>':'')+'<path data-l/>').join('')+'<path data-p="equip" fill="var(--red)"/>';
+  c.appendChild(svg);c.insertAdjacentHTML('beforeend',`<div class="name">${name}</div>`);
+  const halos={};const hs=[...svg.querySelectorAll('[data-h]')];hs.forEach((e,i)=>halos[LAYERS.indexOf(HALO_LAYERS[i])]=e);
+  items.push({m,front:m.view==='front',layers:[...svg.querySelectorAll('[data-l]')],halos,props:Object.fromEntries([...svg.querySelectorAll('[data-p]')].map(e=>[e.dataset.p,e]))});}}
+const css=n=>getComputedStyle(document.body).getPropertyValue(n).trim();
+function paint(){const th={text:css('--text'),red:css('--red'),surface:css('--raised')};for(const it of items){const cols=characterColors(ch,th,it.m.gloves,it.front);it.layers.forEach((l,i)=>l.setAttribute('fill',cols[i]));}}
+paint();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;let playing=!reduce,slow=false,t=0,last=performance.now();
+function draw(){for(const it of items){const p=poseAt(it.m,playing?t:it.m.still);const J=placeJoints(it.m,p);const L=characterLayers(ch,J,p,it.m.gloves,it.front);L.forEach((d,i)=>{it.layers[i].setAttribute('d',d);if(it.halos[i])it.halos[i].setAttribute('d',d);});const f=renderProps(it.m,p,J);for(const k of ['scene','gear','rope','equip'])it.props[k].setAttribute('d',f[k]);}}
+function loop(now){if(playing)t+=(now-last)*(slow?0.3:1);last=now;draw();requestAnimationFrame(loop);}requestAnimationFrame(loop);
+const pb=document.getElementById('play');pb.textContent=playing?'Durdur':'Oynat';pb.onclick=()=>{playing=!playing;pb.textContent=playing?'Durdur':'Oynat';};
+const sb=document.getElementById('slow');sb.onclick=()=>{slow=!slow;sb.setAttribute('aria-pressed',slow);};
+const tb=document.getElementById('theme');tb.onclick=()=>{document.body.classList.toggle('light');tb.textContent=document.body.classList.contains('light')?'Koyu tema':'Açık tema';paint();};
+</script></body></html>

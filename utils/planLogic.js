@@ -13,11 +13,12 @@
  * @property {string} [updatedAt]
  */
 
+// Hassas bölgeler (omuz, bilek, diz, bel) ve ekranda gösterilen adları, ipuçları.
 export const LIMIT_IDS = /** @type {LimitId[]} */ (['shoulder', 'wrist', 'knee', 'back']);
-/** Kısa etiket ("Dikkat: omuz") ve seçim etiketi. */
+
 export const LIMIT_LABELS = { shoulder: 'omuz', wrist: 'bilek', knee: 'diz', back: 'bel' };
 export const LIMIT_TITLES = { shoulder: 'Omuz', wrist: 'Bilek / el', knee: 'Diz', back: 'Bel / sırt' };
-/** Bölgeyi zorlayan hareket için güvenli çalışma notu ve alternatif öneri. */
+
 export const LIMIT_TIPS = {
   shoulder: 'Ağrısız aralıkta, hafif ağırlıkla çalış. Ağrı olursa Göğüs Destekli Row veya Pallof Press ile değiştir.',
   wrist: 'Bileğini düz tut, bandaj kullan. Şınavı dambıl tutarak yap; torba yerine gölge boksu seç.',
@@ -25,14 +26,14 @@ export const LIMIT_TIPS = {
   back: 'Belini nötr tut, ağırlığı düşür. Ağrı olursa Glute Bridge, Bird Dog veya Dead Bug ile değiştir.',
 };
 
-/** Hareket adına göre bölgeyi zorlayan hareketler (Türkçe karakterler sadeleştirilmiş adla). */
+// Hangi hareket ve programın hangi bölgeyi zorladığını belirleyen kurallar.
 const EXERCISE_RULES = {
   shoulder: /omuz press|bench press|floor press|barfiks|pull-?up|lat pulldown|lateral raise|sinav|medisin topu|agir cuval/,
   wrist: /sinav|push-?up|agir cuval|medisin topu/,
   knee: /squat|box jump|sicrama|leg press|lunge|ip atlama|kosu/,
   back: /deadlift|romanian|\brdl\b|farmer|^squat$|good morning/,
 };
-/** Programın tamamı bölgeyi zorluyorsa (ör. torba çalışması bilek ve omuz ister). */
+
 const PROGRAM_RULES = {
   shoulder: ['kum-torbasi', 'taktiksel-kondisyon', 'patlayici-guc'],
   wrist: ['kum-torbasi', 'taktiksel-kondisyon', 'patlayici-guc'],

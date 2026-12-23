@@ -1,6 +1,6 @@
+// screens/HomeScreen.js
 // Bu dosya uygulamanın ana ekranını oluşturur.
 // Kullanıcının rütbesini, XP'sini, antrenman sayısını ve programlarını gösterir.
-// screens/HomeScreen.js
 
 // Arayüzde kullanılan simgeleri içe aktarır.
 import { MaterialCommunityIcons } from '@expo/vector-icons';

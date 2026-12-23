@@ -4,8 +4,9 @@
 // Yayından önce aşağıdaki iki değeri doldur.
 export const DEVELOPER_NAME = 'Recep ERGÜLER';
 export const CONTACT_EMAIL = 'rreceperguler@gmail.com'; 
-export const LEGAL_UPDATED = '13 Aralık 2026';
+export const LEGAL_UPDATED = '23 Aralık 2026';
 
+// Gizlilik politikası metni.
 export const PRIVACY = {
   title: "Gizlilik Politikası",
   sections: [
@@ -15,7 +16,7 @@ export const PRIVACY = {
     ] },
     { heading: "Hangi verileri topluyoruz", paragraphs: [
       "Hesap bilgileri: e-posta adresin ve şifren. Şifren Google Firebase tarafından şifrelenmiş olarak saklanır; biz göremeyiz. Misafir olarak devam edersen yalnızca rastgele bir kullanıcı kimliği oluşturulur.",
-      "Profil bilgileri: görünen adın ve isteğe bağlı olarak boyun, kilon ve yaşın.",
+      "Profil bilgileri: görünen adın ve isteğe bağlı olarak boyun, kilon, yaşın, tarihli kilo kayıtların ve hedef kilon. Kütle indeksin boy ve kilondan cihazında hesaplanır, ayrıca saklanmaz.",
       "Antrenman bilgileri: antrenman geçmişin (tarih, süre, setler, tekrarlar, ağırlıklar), kişisel rekorların ve kendi oluşturduğun programlar.",
       "Tanıtım cevapları ve kişisel planın: hedefin, deneyimin, ekipmanın, dikkat etmen gereken bölgeler ve antrenman günlerin gibi cevaplar yalnızca cihazında tutulur. Hesabın açıldığında adın, boyun, kilon ve yaşın profiline aktarılır. Antrenman günlerin, ağrı veya sakatlık bölgelerin ve önerilen programlar hesabına özel bir plan olarak yalnızca bu cihazda saklanır, buluta gönderilmez; diğer cevaplar silinir. Planını ana sayfadan değiştirebilirsin.",
       "Bildirimler: liderlik tablosunda bir kullanıcıyı bildirirsen senin kullanıcı kimliğin, bildirilen kullanıcının kimliği ve görünen adı kaydedilir.",
@@ -55,6 +56,7 @@ export const PRIVACY = {
   ],
 };
 
+// Kullanım koşulları metni.
 export const TERMS = {
   title: "Kullanım Koşulları",
   sections: [

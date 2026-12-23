@@ -1,4 +1,8 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from 'expo-router';
+// src/app/_layout.js
+// Uygulamanın kök düzeni. Bütün ekranlar bu dosyanın içinde açılır.
+// Sağlayıcıları sarar (güvenli alan, tema, diyalog, hesap) ve Stack.Protected ile
+// giriş yapmamış kullanıcıyı karşılama/giriş ekranlarına, giriş yapmışı sekmelere yönlendirir.
+import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useMemo } from 'react';
@@ -6,9 +10,10 @@ import { ActivityIndicator, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AccountProvider, useAccount } from '../../components/AccountProvider';
 import { DialogProvider } from '../../components/DialogProvider';
-import { ThemeProvider, useTheme } from '../../theme/ThemeContext';
 import { removeLegacyReminder } from '../../services/reminders';
+import { ThemeProvider, useTheme } from '../../theme/ThemeContext';
 
+// Oturum durumuna göre hangi ekranların açılabileceğini belirleyen yığın (Stack) gezinmesi.
 function Routes() {
   const { user, ready } = useAccount();
   const { colors, isDarkMode } = useTheme();
@@ -18,6 +23,7 @@ function Routes() {
       card: colors.surface, text: colors.text, border: colors.border,
       primary: colors.red, notification: colors.red } };
   }, [colors, isDarkMode]);
+  // Android gezinme çubuğunun arka planını temayla aynı renge boyar.
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.background).catch(error => console.warn('Arka plan rengi güncellenemedi:', error));
   }, [colors.background]);
@@ -37,7 +43,7 @@ function Routes() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="workout-detail" options={{
           animation: Platform.OS === 'ios' ? 'simple_push' : 'fade',
-          // Android uses the native fade timing; this duration applies to iOS.
+          // Android kendi geçiş süresini kullanır; bu süre yalnızca iOS'ta geçerlidir.
           animationDuration: 220,
         }} />
         <Stack.Screen name="active-workout" /><Stack.Screen name="create-workout" />
@@ -51,9 +57,9 @@ function Routes() {
     </View>
   </NavigationThemeProvider>;
 }
+// Kök bileşen: sağlayıcılar dıştan içe sarılır; içteki her ekran onlara erişebilir.
 export default function RootLayout() {
-  useEffect(() => {
-    void removeLegacyReminder().catch(error => console.warn('Eski hatırlatıcı kaldırılamadı:', error));
-  }, []);
+  // Eski sürümlerin kurduğu günlük hatırlatıcıyı bir kez kaldırır.
+  useEffect(() => {void removeLegacyReminder().catch(error => console.warn('Eski hatırlatıcı kaldırılamadı:', error));}, []);
   return <SafeAreaProvider><ThemeProvider><DialogProvider><AccountProvider><Routes /></AccountProvider></DialogProvider></ThemeProvider></SafeAreaProvider>;
 }

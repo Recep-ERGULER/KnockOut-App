@@ -30,6 +30,7 @@ export default function LegalScreen({ navigation, route }) {
   </SafeAreaView>;
 }
 
+// Ekranın stilleri.
 const getStyles = colors => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },

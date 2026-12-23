@@ -1,3 +1,6 @@
+// components/ScreenRoute.js
+// Rota dosyalarını ekranlara bağlayan köprü. Ekranlar navigation.navigate("Ekran") yazar;
+// bu dosya o adı Expo Router adresine çevirir ve rota parametrelerini ekrana verir.
 import { router, useLocalSearchParams } from 'expo-router';
 
 /** @type {Object<string, string>} */
@@ -5,8 +8,8 @@ const paths = {
   Home: '/(tabs)', Welcome: '/welcome', Login: '/login', WorkoutDetail: '/workout-detail',
   ActiveWorkout: '/active-workout', Leaderboard: '/leaderboard', CreateWorkout: '/create-workout', FAQ: '/faq', CreateAccount: '/create-account', Legal: '/legal',
 };
-// Existing visual screens keep their props while all actual routing belongs to Expo Router.
-// Only short primitive values travel in the URL; screens look programs up by id.
+// Ekranlar alıştıkları navigation ve route proplarını almaya devam eder; asıl yönlendirmeyi Expo Router yapar.
+// Adreste yalnızca kısa, basit değerler taşınır; ekranlar programı kimliğiyle (id) kendisi bulur.
 const navigation = {
   /** @param {string} name @param {Object<string, unknown>} [params] */
   navigate(name, params) {

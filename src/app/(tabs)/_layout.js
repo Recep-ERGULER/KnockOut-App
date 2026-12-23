@@ -1,3 +1,6 @@
+// src/app/(tabs)/_layout.js
+// Alt sekme çubuğu: Antrenman, İstatistikler, Profil ve Ayarlar sekmelerini tanımlar.
+// Sekmeye basınca hafif titreşim verir, sekmeler arasında kısa bir geçiş animasyonu yapar.
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -5,7 +8,7 @@ import { useTheme } from '../../../theme/ThemeContext';
 import { tapFeedback } from '../../../components/TapPressable';
 export default function TabLayout() {
   const { colors } = useTheme();
-  // A short cross-fade between tabs; none when the system asks for reduced motion.
+  // Sekmeler arasında kısa bir solma geçişi; telefonda "hareketi azalt" açıksa animasyon yapılmaz.
   const reduceMotion = useReducedMotion();
   return <Tabs screenListeners={{ tabPress: () => tapFeedback('tab') }} screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.red,
     animation: reduceMotion ? 'none' : 'fade',

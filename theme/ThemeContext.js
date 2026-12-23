@@ -1,22 +1,17 @@
 // theme/ThemeContext.js
+// Tema sağlayıcısı (React Context): koyu/açık tema, telefonun sistem temasını takip etme
+// ve tema değişirken yumuşak geçiş. Ekranlar renklere useTheme() ile ulaşır.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Appearance, Image, Platform, StyleSheet, useColorScheme, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { captureScreen, releaseScreen } from './snapshot';
 import { darkColors, lightColors } from './theme';
 
+// Tema bilgisi bu Context ile bütün ekranlara dağıtılır.
 const ThemeContext = createContext();
-
-// Theme switch without a blank frame:
-// - Android/iOS: a photo of the current screen (old theme) is laid over the app, the
-//   theme changes underneath, then the photo fades out. The screen stays visible the
-//   whole time and the old colours cross-fade into the new ones.
-// - Web: every colour change is briefly CSS-transitioned instead.
-// - "Reduce motion" on, or the photo fails: the theme switches instantly.
+// Geçiş süreleri (milisaniye).
 const CROSSFADE_MS = 260;
-// Taking the screenshot briefly occupies the UI thread. Wait until the toggle's thumb
-// has finished moving, so the switch itself never stutters.
 const TOGGLE_SETTLE_MS = 200;
 const SNAPSHOT_TIMEOUT_MS = 600;
 const WEB_TRANSITION_CSS = '*{transition:background-color 260ms ease,border-color 260ms ease,color 260ms ease !important}';
@@ -25,6 +20,7 @@ const WEB_TRANSITION_CSS = '*{transition:background-color 260ms ease,border-colo
 // Telefon "açık" demedikçe koyu tema: uygulamanın varsayılanı koyudur.
 const systemIsDark = (/** @type {string | null | undefined} */ scheme = Appearance.getColorScheme()) => scheme !== 'light';
 
+// Temayı yöneten sağlayıcı bileşen.
 export const ThemeProvider = ({ children }) => {
   // Varsayılan: telefonun sistem ayarı. Kullanıcı Ayarlar'dan Açık/Koyu seçerse o geçerli olur.
   const [themeMode, setThemeModeState] = useState(/** @type {ThemeMode} */ ('system'));
@@ -72,19 +68,19 @@ export const ThemeProvider = ({ children }) => {
     try { uri = await captureScreen(rootRef); } catch { uri = null; }
     if (!uri) { busy.current = false; setDark(value); return; }
     fade.set(1);
-    // The theme changes once the photo is on screen (onLoad below). If the image never
-    // reports back, switch anyway so the toggle can't get stuck.
+    // Tema, ekran görüntüsü ekrana çizildiğinde değişir (aşağıdaki onLoad). Görüntü hiç
+    // haber vermezse yine de geçilir; böylece tema düğmesi takılı kalmaz.
     activeUri.current = uri;
     setSnapshot({ uri, dark: value });
     timers.current.push(setTimeout(() => { if (activeUri.current === uri) setDark(value); }, SNAPSHOT_TIMEOUT_MS));
   }, [reduceMotion, fade]);
 
-  // Photo is drawn: switch the theme underneath it on the next frame.
+  // Görüntü çizildi: altındaki temayı bir sonraki karede değiştir.
   const onSnapshotShown = useCallback(() => {
     if (snapshot) requestAnimationFrame(() => setDark(snapshot.dark));
   }, [snapshot]);
 
-  // New colours are committed: fade the photo away, then clean up.
+  // Yeni renkler uygulandı: görüntüyü soldurarak kaldır, sonra temizle.
   useEffect(() => {
     if (!snapshot || snapshot.dark !== isDarkMode) return;
     fade.set(withTiming(0, { duration: CROSSFADE_MS, easing: Easing.inOut(Easing.quad) }));
@@ -106,7 +102,6 @@ export const ThemeProvider = ({ children }) => {
     void switchTheme(value);
   }, [switchTheme]);
 
-  // Sistem modunda telefonun teması değişince uygulama da geçer.
   useEffect(() => {
     if (themeMode === 'system') applyDark(systemIsDark(scheme));
   }, [themeMode, scheme, applyDark]);
@@ -116,7 +111,6 @@ export const ThemeProvider = ({ children }) => {
     hasSelectedTheme.current = true;
     setThemeModeState(mode);
     applyDark(mode === 'system' ? systemIsDark() : mode === 'dark');
-    // Serialize writes so rapid taps preserve the last choice.
     const save = pendingSave.current.then(() => AsyncStorage.setItem('@theme', mode));
     pendingSave.current = save.catch(() => {});
     return save;
@@ -139,6 +133,8 @@ export const ThemeProvider = ({ children }) => {
   );
 };
 
+// Sağlayıcının kök görünüm stilleri.
 const styles = StyleSheet.create({ root: { flex: 1 }, overlay: { pointerEvents: 'none' } });
 
+// Ekranların tema renklerine ulaştığı hook.
 export const useTheme = () => useContext(ThemeContext);

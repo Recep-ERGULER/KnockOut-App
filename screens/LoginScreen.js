@@ -1,3 +1,6 @@
+// screens/LoginScreen.js
+// Giriş ve kayıt ekranı (Firebase Authentication):
+// e-posta/şifre ile giriş, yeni hesap oluşturma, e-posta doğrulama, şifre sıfırlama ve misafir girişi.
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInAnonymously, signInWithEmailAndPassword } from 'firebase/auth';
 
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -11,6 +14,7 @@ import { auth } from '../firebaseConfig';
 import { applyOnboardingToProfile, discardOnboardingAnswers } from '../services/onboardingProfile';
 import { useTheme } from '../theme/ThemeContext';
 
+// Giriş/kayıt ekranı bileşeni. isLogin true ise giriş, false ise kayıt formu gösterilir.
 export default function LoginScreen({ navigation, route }) {
   const [email, setEmail] = useState('');
   const authLock = useRef(false);
@@ -24,16 +28,17 @@ export default function LoginScreen({ navigation, route }) {
   const { colors, isDarkMode } = useTheme();
   const styles = getStyles(colors, isDarkMode);
   const alert = useDialog();
-  /** Hata ve bilgi pencereleri temaya uygun ortak pencereyle gösterilir. */
+  // Temaya uygun uyarı penceresi gösterir.
   const showCustomAlert = (title, message, icon = 'alert-circle-outline') => alert(title, message, undefined, { icon });
 
+  // Giriş veya kayıt: alanları kontrol eder, Firebase'e gönderir, hata kodunu Türkçe mesaja çevirir.
   const handleAuth = async () => {
     if(authLock.current) return;
     if (email.trim() === '' || password === '') {
       showCustomAlert("Eksik Bilgi", "Lütfen e-posta ve şifre alanlarını doldurun.");
       return;
     }
-    // Yeni hesaplarda en az 8 karakter. Eski hesaplar mevcut şifreleriyle girmeye devam eder.
+    
     if (!isLogin && password.length < 8) {
       showCustomAlert("Şifre çok kısa", "Güvenliğin için en az 8 karakterli bir şifre belirle.");
       return;
@@ -42,18 +47,16 @@ export default function LoginScreen({ navigation, route }) {
     authLock.current = true; setBusy(true);
     try {
       if (isLogin) {
-        // --- SADECE GİRİŞ YAPMA ---
         await signInWithEmailAndPassword(auth, email.trim(), password);
-        // Var olan hesap: tanıtım cevapları bu hesaba uygulanmaz ve atılır.
         await discardOnboardingAnswers();
       } else {
-        // --- YENİ KAYIT VE VERİTABANI PROFİLİ OLUŞTURMA ---
+        // Yeni kayıt: hesap oluşturulur ve profil hazırlanır.
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         // Yeni hesap: tanıtımda girilen isim, boy, kilo ve yaş profile yazılır.
         await applyOnboardingToProfile(credential.user.uid);
         // E-postanın sahibine doğrulama bağlantısı; doğrulanana kadar liderlik tablosu kapalı.
         await sendEmailVerification(credential.user).catch(() => {});
-        // AccountProvider creates or repairs the profile through its durable sync queue.
+        // Profili AccountProvider oluşturur veya onarır; işlem kalıcı eşitleme kuyruğuna yazılır.
       }
     } catch (error) {
       const errorCode = error.code;
@@ -78,7 +81,7 @@ export default function LoginScreen({ navigation, route }) {
     authLock.current = false; setBusy(false);
   };
 
-  // YENİ EKLENEN: ŞİFRE SIFIRLAMA FONKSİYONU
+  // Şifre sıfırlama bağlantısını e-postaya gönderir.
   const handleForgotPassword = async () => {
     if (email.trim() === '') {
       showCustomAlert("Eksik Bilgi", "Lütfen şifrenizi sıfırlamak için e-posta kutucuğunu doldurun.");
@@ -101,7 +104,7 @@ export default function LoginScreen({ navigation, route }) {
     }
   };
 
-  /** Vazgeçen kullanıcı hesap açmadan misafir olarak devam edebilir. */
+  // Hesap açmadan misafir (anonim) oturumla devam eder.
   const continueAsGuest = async () => {
     if (guestBusy || busy) return;
     setGuestBusy(true);
@@ -119,6 +122,7 @@ export default function LoginScreen({ navigation, route }) {
     }
   };
 
+  // Geri tuşu: önceki ekran yoksa karşılama ekranına döner.
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/welcome'); };
 
   return (
@@ -219,6 +223,7 @@ export default function LoginScreen({ navigation, route }) {
   );
 }
 
+// Ekranın stilleri.
 const getStyles = (colors, isDarkMode) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   topBar: { paddingHorizontal: 12, paddingTop: 4 },

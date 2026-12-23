@@ -1,3 +1,6 @@
+// scripts/guest-link.test.mjs
+// Otomatik test (npm test): misafir hesabın e-postalı hesaba bağlanması.
+// Aynı kullanıcı kimliğinin (uid) korunduğu ve verilerin kaybolmadığı kontrol edilir.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +9,9 @@ import test from 'node:test';
 import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '..');
+// Nesneyi düz JSON kopyasına çevirir (karşılaştırma için).
 const plain = value => JSON.parse(JSON.stringify(value));
+// Firebase ve depolama yerine sahte (mock) sürümlerle test ortamı kurar.
 function fixture() {
   const disk = new Map(), drafts = new Map(), legacy = new Map(), cloud = new Map(), modules = new Map();
   const auth = { currentUser: { uid: 'alice' } };
@@ -64,6 +69,7 @@ function fixture() {
   }
   return { store: load('./services/localStore'), logic: load('./services/workoutLogic'), sync: load('./services/sync'), utils: load('./utils/leaderboard'), disk, drafts, legacy, cloud, auth, control };
 }
+// Test için örnek antrenman kaydı.
 const workout = id => ({ id, date: '2026-10-31T12:00:00Z', categoryId: 'custom', categoryTitle: 'Test', duration: 60, weights: { Squat: 100 }, sets: [{ exerciseId: 'squat', name: 'Squat', set: 1, reps: 5, weight: 100, seconds: 0, type: 'strength' }] });
 test('misafir: profil bilgileri hesap bağlanınca korunur', async () => {
   const f = fixture();

@@ -1,3 +1,4 @@
+// components/CautionBadge.js
 // Sakatlık/ağrı bölgesi uyarısı: sarı rozet ve kısa çalışma notu. Engellemez, yalnızca bilgi verir.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
@@ -31,6 +32,7 @@ export default function CautionBadge({ cautions, showTips = true, compact = fals
   );
 }
 
+// Rozetin stilleri.
 const styles = StyleSheet.create({
   wrap: { borderWidth: 1, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10, gap: 4, marginTop: 10 },
   compact: { alignSelf: 'flex-start', paddingVertical: 5 },

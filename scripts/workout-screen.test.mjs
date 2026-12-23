@@ -1,13 +1,17 @@
+// scripts/workout-screen.test.mjs
+// Otomatik test (npm test): canlı antrenman ekranının akışı ve bitişte verilen puan.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 
+// Testlerde kullanılan örnek program.
 const defaultProgram = { id: 'test', title: 'Test', exercises: [
   { id: 'one', name: 'Squat', sets: 2, reps: '5', rest: '60 sn' },
   { id: 'two', name: 'Press', sets: 1, reps: '8', rest: '60 sn' },
 ] };
+// CommonJS biçimine çevrilen dosyayı test için yükler.
 function loadCommonJs(relative) {
   const source = fs.readFileSync(new URL(relative, import.meta.url), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -19,6 +23,7 @@ const workoutLogic = loadCommonJs('../services/workoutLogic.js');
 const progress = loadCommonJs('../services/progress.js');
 const planLogic = loadCommonJs('../utils/planLogic.js');
 
+// Antrenman ekranını sahte (mock) bileşenlerle çalıştırır.
 function screen(initialDraft = null, program = defaultProgram, limits = null, elapsedSeconds = 0) {
   const states = []; let cursor = 0; let tree;
   const saved = [];
@@ -92,7 +97,7 @@ test('restored workout skips preparation, rest and whole exercises without requi
   await s.click('Hazırlığı Atla');
   assert.match(s.text(), /Press/);
   await s.click('Egzersizi Bitir');
-  // No weighted exercise in this program: the bodyweight summary replaces the kg form.
+  // Bu programda ağırlıklı hareket yok: kg formu yerine vücut ağırlığı özeti gösterilir.
   assert.match(s.text(), /Hareket Özeti/);
   assert.doesNotMatch(s.text(), /Günün Rekorları/);
   await s.click('Kaydet ve Çık');

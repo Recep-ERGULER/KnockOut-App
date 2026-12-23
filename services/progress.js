@@ -1,3 +1,4 @@
+// services/progress.js
 // Puan, XP ve rütbe hesapları. Saf fonksiyonlardır: ana sayfa ve bitiş ekranı
 // aynı kuralı kullanır, testler de doğrudan çağırır.
 /** @typedef {import('./models').Workout} Workout */

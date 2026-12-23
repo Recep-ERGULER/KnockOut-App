@@ -1,6 +1,6 @@
-// Alert.alert yerine temaya uygun pencere. Aynı çağrı biçimini korur:
-//   const alert = useDialog();
-//   alert('Başlık', 'Mesaj', [{ text: 'İptal', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress }]);
+// components/DialogProvider.js
+// Uygulama genelinde tek tip uyarı penceresi. Ekranlar useDialog() ile alert(başlık, mesaj, butonlar) çağırır;
+// pencere ThemedDialog ile temaya uygun çizilir.
 import { createContext, useCallback, useContext, useState } from 'react';
 import ThemedDialog from './ThemedDialog';
 
@@ -21,11 +21,12 @@ import ThemedDialog from './ThemedDialog';
 /** @type {import('react').Context<ShowDialog | null>} */
 const DialogContext = createContext(null);
 
+// Buton türüne göre ThemedDialog görünümü.
 const VARIANT = { destructive: 'danger', cancel: 'secondary', default: 'primary' };
 
 /** @param {{ children: import('react').ReactNode }} props */
 export function DialogProvider({ children }) {
-  // The last dialog stays rendered while the modal fades out.
+  // Pencere kapanırken (solarken) son içerik ekranda kalır.
   const [dialog, setDialog] = useState(/** @type {null | { title: string, message?: string, buttons: DialogButton[], options: DialogOptions }} */ (null));
   const [visible, setVisible] = useState(false);
   const show = useCallback((title, message, buttons, options) => {
@@ -36,7 +37,7 @@ export function DialogProvider({ children }) {
   const buttons = dialog?.buttons || [];
   const cancel = buttons.find(button => button.style === 'cancel');
   const destructive = buttons.some(button => button.style === 'destructive');
-  // Actions first, the cancel button last, as on the other themed dialogs.
+  // Önce işlem butonları, iptal en sonda; diğer pencerelerle aynı düzen.
   const ordered = [...buttons.filter(button => button.style !== 'cancel'), ...(cancel ? [cancel] : [])];
   const actions = ordered.map(button => ({
     label: button.text,

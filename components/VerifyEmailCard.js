@@ -62,6 +62,7 @@ export default function VerifyEmailCard({ reason = 'Liderlik tablosu ve hesap ku
   </View>;
 }
 
+// Kartın stilleri.
 const getStyles = colors => StyleSheet.create({
   card: { padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.redDark, gap: spacing.md },
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
